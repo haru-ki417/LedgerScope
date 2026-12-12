@@ -31,7 +31,7 @@
     <div class="table-wrap">
         <table class="table">
             <thead>
-                <tr><th class="num">借方残高</th><th class="num">借方合計</th><th>勘定科目</th><th class="num">貸方合計</th><th class="num">貸方残高</th></tr>
+                <tr><th class="num dr">借方残高</th><th class="num dr">借方合計</th><th class="center">勘定科目</th><th class="num cr">貸方合計</th><th class="num cr">貸方残高</th></tr>
             </thead>
             <tbody>
                 @foreach (var g in tb.Rows.GroupBy(r => r.Account.Category))

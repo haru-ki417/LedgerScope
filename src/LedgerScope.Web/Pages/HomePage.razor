@@ -37,10 +37,10 @@
     <div class="card">
         <div class="card-head"><h2>月ごとの収益と費用</h2><span class="muted small">決算整理を含む</span></div>
         <BarChart Labels="@months.Select(m => $"{m.Month}月").ToList()"
-                  Series="@([new ChartSeries(clinic ? "医業収益" : "売上高", "var(--c1)", monthly.Select(m => (double)m.Revenue).ToList()), new ChartSeries("費用", "var(--c2)", monthly.Select(m => (double)m.Expense).ToList())])"
+                  Series="@([new ChartSeries(clinic ? "医業収益" : "売上高", "var(--cr)", monthly.Select(m => (double)m.Revenue).ToList()), new ChartSeries("費用", "var(--dr)", monthly.Select(m => (double)m.Expense).ToList())])"
                   Format="v => Money.Yen((long)v)" AriaLabel="月ごとの収益と費用" />
         <div class="card-head" style="margin-top:18px"><h3>現金・預金の月末残高</h3></div>
-        <LineChart Labels="@months.Select(m => $"{m.Month}月").ToList()" Series="@([new ChartSeries("現金・預金", "var(--c3)", monthly.Select(m => (double)m.Cash).ToList())])" Height="170" Format="v => Money.Yen((long)v)" AriaLabel="現金・預金の月末残高" />
+        <LineChart Labels="@months.Select(m => $"{m.Month}月").ToList()" Series="@([new ChartSeries("現金・預金", "var(--up)", monthly.Select(m => (double)m.Cash).ToList())])" Height="170" Format="v => Money.Yen((long)v)" AriaLabel="現金・預金の月末残高" />
     </div>
 
     <div class="stack">

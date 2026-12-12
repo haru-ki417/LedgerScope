@@ -38,7 +38,7 @@
     {
         if (n <= 14 || i % Math.Ceiling(n / 10.0) == 0 || i == n - 1)
         {
-            <g><text x="@ChartScale.F(X(i))" y="@ChartScale.F(h - 8)" text-anchor="middle">@Labels[i]</text></g>
+            <g class="@(n > 8 && i % 2 == 1 && i != n - 1 ? "hide-when-small" : "")"><text x="@ChartScale.F(X(i))" y="@ChartScale.F(h - 8)" text-anchor="middle">@Labels[i]</text></g>
         }
     }
 </svg>

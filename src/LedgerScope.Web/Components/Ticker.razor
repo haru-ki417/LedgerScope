@@ -1,0 +1,19 @@
+@inherits StateComponent
+@* 相場の板のように、帳簿の大事な数字をいつも上に出しておく帯 *@
+@{
+    var pl = IncomeStatement.Build(B);
+    long cash = WellKnown.CashAndDeposits.Where(c => B.Accounts.Contains(c)).Sum(c => Balances.Of(B, c, Stage.All));
+    var tb = TrialBalance.Build(B, Stage.All);
+    bool ok = S.Chain.IsIntact && tb.IsBalanced;
+    long ar = B.Accounts.Contains(WellKnown.AccountsReceivable) ? Balances.Of(B, WellKnown.AccountsReceivable, Stage.All) : 0;
+    long ap = B.Accounts.Contains(WellKnown.AccountsPayable) ? Balances.Of(B, WellKnown.AccountsPayable, Stage.All) : 0;
+}
+<div class="ticker" aria-label="帳簿の主な数字">
+    <span class="tick"><span class="tick-k">現金・預金</span><span class="tick-v">@Money.Num(cash)</span></span>
+    <span class="tick"><span class="tick-k">@(B.Industry == AccountPresets.Kind.Clinic ? "医業収益" : "売上高")</span><span class="tick-v cr">@Money.Num(pl.Sales.Total)</span></span>
+    <span class="tick"><span class="tick-k">当期純利益</span><span class="tick-v @(pl.NetIncome >= 0 ? "up" : "down")">@(pl.NetIncome >= 0 ? "▲" : "▼") @Money.Num(Math.Abs(pl.NetIncome))</span></span>
+    <span class="tick hide-sm"><span class="tick-k">売掛金</span><span class="tick-v dr">@Money.Num(ar)</span></span>
+    <span class="tick hide-sm"><span class="tick-k">買掛金</span><span class="tick-v cr">@Money.Num(ap)</span></span>
+    <span class="tick hide-sm"><span class="tick-k">仕訳</span><span class="tick-v">@B.Entries.Count</span></span>
+    <span class="tick tick-status @(ok ? "up" : "down")"><span class="dot"></span>@(ok ? "貸借一致・改ざんなし" : "要確認")</span>
+</div>

@@ -6,8 +6,8 @@
         @if (Draft.Kind != EntryKind.Normal) { <span class="badge accent">@Draft.Kind.Label()</span> }
     </div>
     <div class="entry-view-body">
-        <div>@foreach (var l in Draft.Lines.Where(l => l.Side == Side.Debit)) { <div class="entry-view-line"><span>@NameOf(l.AccountCode)</span><span class="num">@Money.Num(l.Amount)</span></div> }</div>
-        <div>@foreach (var l in Draft.Lines.Where(l => l.Side == Side.Credit)) { <div class="entry-view-line"><span>@NameOf(l.AccountCode)</span><span class="num">@Money.Num(l.Amount)</span></div> }</div>
+        <div class="dr-col">@foreach (var l in Draft.Lines.Where(l => l.Side == Side.Debit)) { <div class="entry-view-line"><span>@NameOf(l.AccountCode)</span><span class="num">@Money.Num(l.Amount)</span></div> }</div>
+        <div class="cr-col">@foreach (var l in Draft.Lines.Where(l => l.Side == Side.Credit)) { <div class="entry-view-line"><span>@NameOf(l.AccountCode)</span><span class="num">@Money.Num(l.Amount)</span></div> }</div>
     </div>
 </div>
 

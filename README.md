@@ -81,6 +81,7 @@ tests/LedgerScope.Tests テスト
 ```
 
 - C# / .NET 10、Blazor WebAssembly。グラフは外部のライブラリを使わず SVG で描いています
+- デザインは「金融ターミナル」: 借方はシアン、貸方はアンバーと色を決め、仕訳・元帳・試算表・精算表・グラフのすべてで同じ色を使います。上の帯に現金・売上・純利益・改ざんの検知の結果をいつも表示し、目次は数字キー（1〜0）で開けます。数字の書体は JetBrains Mono（SIL Open Font License、`wwwroot/fonts` に同梱）。書体もアプリの中に入れているので、外のサーバーには読みに行きません
 - 警告はすべてエラーとして扱い（`TreatWarningsAsErrors`）、コード分析（`latest-recommended`）を通しています
 - GitHub Actions でテスト → 公開（`gh-pages` の枝から GitHub Pages）
 

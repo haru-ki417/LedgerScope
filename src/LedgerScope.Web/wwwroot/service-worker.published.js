@@ -7,7 +7,7 @@ self.addEventListener('fetch', event => event.respondWith(onFetch(event)));
 // 同じ github.io の上に別のアプリもあるので、名前にアプリ名を入れて、ほかのアプリの保存を消さない
 const cacheNamePrefix = 'offline-cache-ledgerscope-';
 const cacheName = `${cacheNamePrefix}${self.assetsManifest.version}`;
-const offlineAssetsInclude = [/\.gz$/, /\.js$/, /\.json$/, /\.css$/, /\.png$/, /\.svg$/, /\.html$/, /\.webmanifest$/];
+const offlineAssetsInclude = [/\.woff2$/, /\.gz$/, /\.js$/, /\.json$/, /\.css$/, /\.png$/, /\.svg$/, /\.html$/, /\.webmanifest$/];
 const offlineAssetsExclude = [/^service-worker\.js$/, /\.br$/];
 const base = '/LedgerScope/';
 const baseUrl = new URL(base, self.origin);

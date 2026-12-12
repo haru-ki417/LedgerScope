@@ -52,6 +52,7 @@ export function listenKeys(dotnet) {
       else if (k === 'p' && e.shiftKey) key = 'print';
     } else if (e.key === 'Escape') key = 'escape';
     else if (!typing && !e.altKey && e.key === '/') key = 'search';
+    else if (!typing && !e.altKey && !e.shiftKey && /^[0-9]$/.test(e.key) && !document.querySelector('.modal')) key = 'go' + e.key;
     if (key) { if (key !== 'escape') e.preventDefault(); dotnet.invokeMethodAsync('OnKey', key); }
   };
   document.addEventListener('keydown', keyHandler);

@@ -20,13 +20,13 @@
         @if (Actions is not null) { @Actions }
     </div>
     <div class="entry-view-body">
-        <div>
+        <div class="dr-col">
             @foreach (var l in Entry.Debits)
             {
                 <div class="entry-view-line"><span>@Book.Accounts.Get(l.AccountCode).Name @if (l.Memo is not null) { <small class="muted">（@l.Memo）</small> }</span><span class="num">@Money.Num(l.Amount)</span></div>
             }
         </div>
-        <div>
+        <div class="cr-col">
             @foreach (var l in Entry.Credits)
             {
                 <div class="entry-view-line"><span>@Book.Accounts.Get(l.AccountCode).Name @if (l.Memo is not null) { <small class="muted">（@l.Memo）</small> }</span><span class="num">@Money.Num(l.Amount)</span></div>

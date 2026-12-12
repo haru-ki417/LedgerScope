@@ -49,6 +49,8 @@
         </div>
     </header>
 
+    <Ticker />
+
     <InputFile id="open-book" class="hidden-input" OnChange="OnOpenBook" accept=".json,application/json" />
     <InputFile id="import-journal" class="hidden-input" OnChange="OnImportJournal" accept=".json,application/json" />
 
@@ -62,6 +64,7 @@
                     <Icon Name="@item.Icon" />@item.Label
                     @if (item.Page == Page.Journal) { <span class="nav-badge">@S.Book.Entries.Count</span> }
                     @if (item.Page == Page.Audit) { <span class="nav-badge @(S.Chain.IsIntact ? "pos" : "neg")">@(S.Chain.IsIntact ? "✓" : "!")</span> }
+                    @if (item.Key is not null) { <kbd class="nav-key" title="@($"{item.Key} キーで開く")">@item.Key</kbd> }
                 </button>
             }
         }
@@ -192,6 +195,7 @@
             case "open": await Io.ClickAsync("open-book"); break;
             case "escape": _menu = Menu.None; break;
             case "submit": EntryCommands.Submit?.Invoke(); break;
+            case var k when k.StartsWith("go", StringComparison.Ordinal) && Nav.ByKey(k[2..]) is { } p: await Go(p); break;
         }
         StateHasChanged();
     }
