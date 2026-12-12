@@ -17,6 +17,97 @@
     long current = bs.CurrentAssets.Total, currentLiab = bs.CurrentLiabilities.Total;
 }
 
+<div class="segments statement-tabs" style="margin-bottom:16px">
+    @foreach (var (key, label) in Tabs())
+    {
+        var k = key;
+        <button class="seg @(_tab == k ? "on" : "")" @onclick="() => _tab = k">@label</button>
+    }
+</div>
+
+@if (_tab == "cf")
+{
+    var cf = CashFlowStatement.Build(B);
+    <div class="grid two">
+        <div class="card">
+            <div class="card-head"><h2>キャッシュ・フロー計算書</h2><span class="badge @(cf.IsConsistent ? "pos" : "neg")">@(cf.IsConsistent ? "期首 + 増減 = 期末" : "一致しません")</span></div>
+            <div class="segments" style="margin-bottom:10px">
+                <button class="seg @(_indirect ? "" : "on")" @onclick="() => _indirect = false">直接法</button>
+                <button class="seg @(_indirect ? "on" : "")" @onclick="() => _indirect = true">間接法</button>
+            </div>
+            <table class="table statement">
+                <tbody>
+                    <tr class="sub"><td>Ⅰ 営業活動によるキャッシュ・フロー</td><td></td></tr>
+                    @foreach (var l in _indirect ? cf.OperatingIndirect : cf.Operating) { <tr class="@(l.IsTotal ? "total" : "")"><td class="indent-@(l.IsTotal ? 0 : 1)">@l.Label</td><td class="num @(l.Amount < 0 ? "neg" : "")">@Money.Num(l.Amount)</td></tr> }
+                    <tr class="total"><td>営業活動によるキャッシュ・フロー</td><td class="num strong">@Money.Num(cf.OperatingTotal)</td></tr>
+                    <tr class="sub"><td>Ⅱ 投資活動によるキャッシュ・フロー</td><td></td></tr>
+                    @foreach (var l in cf.Investing) { <tr><td class="indent-1">@l.Label</td><td class="num @(l.Amount < 0 ? "neg" : "")">@Money.Num(l.Amount)</td></tr> }
+                    <tr class="total"><td>投資活動によるキャッシュ・フロー</td><td class="num strong">@Money.Num(cf.InvestingTotal)</td></tr>
+                    <tr class="sub"><td>Ⅲ 財務活動によるキャッシュ・フロー</td><td></td></tr>
+                    @foreach (var l in cf.Financing) { <tr><td class="indent-1">@l.Label</td><td class="num @(l.Amount < 0 ? "neg" : "")">@Money.Num(l.Amount)</td></tr> }
+                    <tr class="total"><td>財務活動によるキャッシュ・フロー</td><td class="num strong">@Money.Num(cf.FinancingTotal)</td></tr>
+                    <tr class="total"><td>Ⅳ 現金及び現金同等物の増減額</td><td class="num">@Money.Num(cf.NetChange)</td></tr>
+                    <tr><td>Ⅴ 現金及び現金同等物の期首残高</td><td class="num">@Money.Num(cf.CashAtStart)</td></tr>
+                    <tr class="total"><td>Ⅵ 現金及び現金同等物の期末残高</td><td class="num strong">@Money.Num(cf.CashAtEnd)</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <div class="card">
+            <div class="card-head"><h3>作り方</h3></div>
+            <p class="small">現金・当座預金・普通預金が動いた仕訳を 1 件ずつ見て、相手の科目で営業・投資・財務に分けています（直接法）。相手の科目が 2 つ以上なら金額で按分し、減価償却費や売却損益のようにお金が動かない科目は、同じ仕訳の主な科目に合わせます。</p>
+            <p class="small">間接法は、税引前当期純利益から、お金の出入りのない費用（減価償却費・引当金の増加など）を足し戻し、売上債権・棚卸資産・仕入債務の増減を調整します。営業活動の合計は直接法と同じになります。</p>
+            <p class="small muted">定期預金は現金同等物に含めず、預け入れ・払い戻しを投資活動にしています。利息の受け払いと法人税等の支払は営業活動の小計の下に表示します。</p>
+        </div>
+    </div>
+}
+else if (_tab == "equity")
+{
+    var eq = EquityChangesStatement.Build(B);
+    <div class="card">
+        <div class="card-head"><h2>株主資本等変動計算書</h2><span class="muted small">@B.Period.Label</span></div>
+        <div class="table-wrap">
+            <table class="table compact equity-table">
+                <thead><tr><th></th>@foreach (var c in eq.Columns) { <th class="num">@c.Name</th> }<th class="num">純資産合計</th></tr></thead>
+                <tbody>
+                    @foreach (var (label, amounts, total) in eq.Rows)
+                    {
+                        <tr class="@(total ? "total" : "")"><td class="nowrap">@label</td>@foreach (var a in amounts) { <td class="num">@(a == 0 && !total ? "" : Money.Num(a))</td> }<td class="num strong">@Money.Num(amounts.Sum())</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <p class="small muted" style="margin-top:8px">純資産の科目ごとに、期首の残高から期末の残高までの動きを、増資・配当・積立・当期純利益などの理由に分けています。自己株式は差し引く科目なのでマイナスで表示します。当期純利益は損益計算書の額です（決算振替の前でも表示します）。</p>
+    </div>
+}
+else if (_tab == "mfg" && ManufacturingCostReport.Applies(B))
+{
+    var m = ManufacturingCostReport.Build(B);
+    <div class="grid two">
+        <div class="card">
+            <div class="card-head"><h2>製造原価報告書</h2><span class="muted small">@B.Period.Label</span></div>
+            <table class="table statement"><tbody>
+                @foreach (var l in m.Lines) { <tr class="@(l.IsTotal ? "total" : "")"><td class="indent-@(l.IsTotal ? 0 : 1)">@l.Label</td><td class="num">@Money.Num(l.Amount)</td></tr> }
+            </tbody></table>
+        </div>
+        <div class="stack">
+            <div class="card">
+                <div class="card-head"><h3>製造間接費の内訳</h3></div>
+                <table class="table statement"><tbody>
+                    @foreach (var l in m.Overhead) { <tr class="@(l.IsTotal ? "total" : "")"><td class="indent-@(l.IsTotal ? 0 : 1)">@l.Label</td><td class="num @(l.IsTotal && l.Amount < 0 ? "neg" : "")">@Money.Num(l.Amount)</td></tr> }
+                </tbody></table>
+            </div>
+            <div class="card">
+                <div class="card-head"><h3>製品と売上原価</h3></div>
+                <table class="table statement"><tbody>
+                    @foreach (var l in m.CostOfSales) { <tr class="@(l.IsTotal ? "total" : "")"><td class="indent-@(l.IsTotal ? 0 : 1)">@l.Label</td><td class="num">@Money.Num(l.Amount)</td></tr> }
+                </tbody></table>
+                <p class="small muted" style="margin-top:6px">賃率差異・製造間接費配賦差異などの原価差異は、損益計算書では売上原価に含めて表示しています。</p>
+            </div>
+        </div>
+    </div>
+}
+else
+{
 @if (!Done)
 {
     <div class="notice warn" style="margin-bottom:16px"><Icon Name="alert" /><div>決算整理（売上原価・減価償却など）が記入されていません。正しい利益にするには「決算整理・振替」を先に進めてください。</div></div>
@@ -50,7 +141,7 @@
         <table class="table statement">
             <tbody>
                 <tr class="sub"><td>資産の部</td><td></td></tr>
-                @foreach (var sec in new[] { bs.CurrentAssets, bs.FixedAssets })
+                @foreach (var sec in bs.AssetSections)
                 {
                     <tr><td class="strong">@sec.Title</td><td></td></tr>
                     @foreach (var l in sec.Lines) { <tr><td class="indent-@l.Indent">@l.Label</td><td class="num">@Money.Num(l.Amount)</td></tr> }
@@ -68,7 +159,18 @@
                 <tr class="sub"><td>純資産の部</td><td></td></tr>
                 @foreach (var l in bs.Equity.Lines)
                 {
-                    <tr><td class="indent-1">@l.Label @if (l.Code == WellKnown.RetainedEarnings && !B.IsClosed) { <small class="muted">（当期純利益 @Money.Num(bs.NetIncome) を含む）</small> }</td><td class="num">@Money.Num(l.Amount)</td></tr>
+                    @if (l.Code is null && !l.IsSubtotal)
+                    {
+                        <tr><td class="strong indent-@l.Indent">@l.Label</td><td></td></tr>
+                    }
+                    else if (l.IsSubtotal)
+                    {
+                        <tr class="total"><td class="indent-@l.Indent">@l.Label</td><td class="num">@Money.Num(l.Amount)</td></tr>
+                    }
+                    else
+                    {
+                        <tr><td class="indent-@Math.Max(1, l.Indent)">@l.Label @if (l.Code == WellKnown.RetainedEarnings && !B.IsClosed) { <small class="muted">（当期純利益 @Money.Num(bs.NetIncome) を含む）</small> }</td><td class="num">@Money.Num(l.Amount)</td></tr>
+                    }
                 }
                 <tr class="total"><td>純資産合計</td><td class="num">@Money.Num(bs.TotalEquity)</td></tr>
                 <tr class="total"><td>負債・純資産合計</td><td class="num strong">@Money.Num(bs.TotalLiabilitiesAndEquity)</td></tr>
@@ -105,7 +207,20 @@
     </div>
 </div>
 
+}
+
 @code {
+    private string _tab = "pl";
+    private bool _indirect;
+
+    private IEnumerable<(string Key, string Label)> Tabs()
+    {
+        yield return ("pl", "損益計算書・貸借対照表");
+        yield return ("cf", "キャッシュ・フロー計算書");
+        yield return ("equity", "株主資本等変動計算書");
+        if (ManufacturingCostReport.Applies(B)) yield return ("mfg", "製造原価報告書");
+    }
+
     private bool Done => B.Entries.Any(e => e.Kind == EntryKind.Adjusting);
 
     private static string Pct(long a, long b) => b == 0 ? "—" : (100.0 * a / b).ToString("0.0", CultureInfo.InvariantCulture) + "%";

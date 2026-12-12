@@ -2,6 +2,9 @@ using LedgerScope.Core.Accounts;
 using LedgerScope.Core.Books;
 using LedgerScope.Core.Closing;
 using LedgerScope.Core.Journal;
+using LedgerScope.Core.Topics;
+using LedgerScope.Core.Topics.Commercial;
+using static LedgerScope.Core.Accounts.WellKnown;
 using static LedgerScope.Core.Journal.JournalLine;
 
 namespace LedgerScope.Core.Samples;
@@ -18,6 +21,8 @@ public static class SampleBooks
         new("shop", "みどり文具店（決算前）", "商品売買業の 1 年分の取引。決算整理を自分で試せます"),
         new("shop-closed", "みどり文具店（決算まで済み）", "決算整理・決算振替まで記入した状態"),
         new("clinic", "さくら内科クリニック（決算前）", "診療所の 1 年分。医業収益と医業費用の科目"),
+        new("corporate", "あおぞら商事株式会社（2 級・1 級の論点入り）", "増資・配当・有価証券・手形の割引・割賦・リース・外貨・ソフトウェアなどの取引がある株式会社"),
+        new("factory", "ひかり製作所（工業簿記）", "材料・賃金・製造間接費の予定配賦・原価差異から、完成・販売まで記入した製造業の 1 年分"),
     ];
 
     public static Book Create(string id) => id switch
@@ -25,6 +30,8 @@ public static class SampleBooks
         "shop" => Shop(false),
         "shop-closed" => Shop(true),
         "clinic" => Clinic(),
+        "corporate" => Corporate(),
+        "factory" => Factory(),
         _ => throw new ArgumentException($"見本 {id} はありません。", nameof(id)),
     };
 
@@ -140,6 +147,143 @@ public static class SampleBooks
             if (Adjustments.ConsumptionTax(book) is { } t) book.Post(t);
             if (Adjustments.IncomeTax(book, 30m).Draft is { } tax) book.Post(tax);
             YearEnd.Close(book);
+        }
+        return book;
+    }
+
+    /// <summary>論点ツールの仕訳のうち、この帳簿の期間に入るふつうの仕訳（決算整理を除く）を記入する</summary>
+    private static void PostTool(Book book, SampleClock clock, Topic topic, Func<Values, Values> set)
+    {
+        var r = topic.Compute(set(topic.NewValues()));
+        foreach (var e in r.Entries.Where(e => e.Postable && e.Draft.Kind == EntryKind.Normal && book.Period.Contains(e.Draft.Date)).OrderBy(e => e.Draft.Date))
+        {
+            clock.Now = new DateTimeOffset(e.Draft.Date.Year, e.Draft.Date.Month, e.Draft.Date.Day, 9, 0, 0, TimeSpan.Zero).AddMinutes(book.Entries.Count % 480);
+            book.Post(e.Draft with { Source = $"論点ツール: {topic.Title}" });
+        }
+    }
+
+    // ---------------------------------------------------------------- 株式会社（2 級・1 級の論点）
+
+    private static Book Corporate()
+    {
+        var clock = new SampleClock();
+        var book = new Book("あおぞら商事株式会社", AccountPresets.Kind.Corporate, FiscalPeriod.AprilYear(2026), time: clock);
+        var rnd = new Random(20260403);
+        var d0 = book.Period.Start;
+        clock.Now = new DateTimeOffset(2026, 4, 1, 0, 0, 0, TimeSpan.Zero);
+        book.Post(new EntryDraft(d0, "前期繰越",
+        [
+            Dr(Cash, 500_000), Dr(CurrentDeposit, 6_000_000), Dr(OrdinaryDeposit, 4_000_000), Dr(AccountsReceivable, 3_000_000), Dr(NotesReceivable, 800_000),
+            Dr(WellKnown.Inventory, 1_500_000), Dr(Building, 20_000_000), Dr(Equipment, 3_000_000), Dr(Land, 15_000_000), Dr(AvailableForSale, 2_000_000),
+            Cr(AccumulatedDepreciationBuilding, 6_000_000), Cr(AccumulatedDepreciationEquipment, 1_200_000), Cr(AccountsPayable, 2_800_000),
+            Cr(LongTermDebt, 10_000_000), Cr(RetirementBenefit, 3_000_000), Cr(WellKnown.Capital, 20_000_000), Cr(CapitalReserve, 3_000_000),
+            Cr(LegalReserve, 1_200_000), Cr(GeneralReserve, 800_000), Cr(RetainedEarnings, 7_800_000),
+        ], EntryKind.Opening, "繰越"));
+
+        long prevSale = 3_000_000, prevBuy = 2_800_000;
+        foreach (var month in book.Period.Months())
+        {
+            var day = (int d) => new DateOnly(month.Year, month.Month, Math.Min(d, DateTime.DaysInMonth(month.Year, month.Month)));
+            double season = month.Month is 12 or 3 ? 1.25 : month.Month is 8 ? 0.85 : 1.0;
+            Post(book, clock, day(10), "売掛金の回収（普通預金）", Dr(OrdinaryDeposit, prevSale), Cr(AccountsReceivable, prevSale));
+            Post(book, clock, day(25), "買掛金の支払（当座預金）", Dr(AccountsPayable, prevBuy), Cr(CurrentDeposit, prevBuy));
+            long buy = Round(2_100_000 * season * (0.92 + rnd.NextDouble() * 0.16), 1000);
+            Post(book, clock, day(5), "商品の仕入（掛け）", Dr(Purchases, buy), Dr(SuspensePaidTax, Money.TaxOn(buy, 10)), Cr(AccountsPayable, buy + Money.TaxOn(buy, 10)));
+            prevBuy = buy + Money.TaxOn(buy, 10);
+            long sale = Round(3_000_000 * season * (0.92 + rnd.NextDouble() * 0.16), 1000);
+            Post(book, clock, day(20), "商品の売上（掛け）", Dr(AccountsReceivable, sale + Money.TaxOn(sale, 10)), Cr(WellKnown.Sales, sale), Cr(SuspenseReceivedTax, Money.TaxOn(sale, 10)));
+            prevSale = sale + Money.TaxOn(sale, 10);
+            Post(book, clock, day(25), "従業員の給料", Dr(Salaries, 520_000), Cr(Deposits, 60_000), Cr(OrdinaryDeposit, 460_000));
+            Post(book, clock, day(10), "源泉所得税・社会保険料の納付", Dr(Deposits, 60_000), Dr("5110", 48_000), Cr(OrdinaryDeposit, 108_000));
+            long utility = Round(42_000 + rnd.Next(0, 8000), 10);
+            Post(book, clock, day(15), "電気・水道代", Dr("5150", utility), Dr(SuspensePaidTax, Money.TaxOn(utility, 10)), Cr(OrdinaryDeposit, utility + Money.TaxOn(utility, 10)));
+            Post(book, clock, day(18), "通信費", Dr("5140", 18_000), Dr(SuspensePaidTax, 1_800), Cr(OrdinaryDeposit, 19_800));
+            if (month.Month is 9 or 3) Post(book, clock, day(30), "借入金の利息（半年分）", Dr(InterestExpense, 90_000), Cr(CurrentDeposit, 90_000));
+            Post(book, clock, day(20), "支払に備えて普通預金から当座預金へ振替", Dr(CurrentDeposit, 1_600_000), Cr(OrdinaryDeposit, 1_600_000));
+        }
+        Post(book, clock, new DateOnly(2027, 3, 31), "国債の利息を受け取った（半年分）", Dr(CurrentDeposit, 3_650), Cr(SecuritiesInterest, 3_650));
+
+        PostTool(book, clock, new Dividends(), v => v.Set("capital", "20,000,000").Set("capitalReserve", "3,000,000").Set("legalReserve", "1,200,000").Set("dividend", "1,000,000").Set("general", "200,000"));
+        PostTool(book, clock, new StockIssuance(), v => v.Set("shares", "500").Set("price", "20,000").Set("cost", "100,000"));
+        PostTool(book, clock, new SecuritiesTrade(), v => v.Set("pay", "当座預金").Set("receive", "当座預金"));
+        PostTool(book, clock, new Notes(), v => v);
+        PostTool(book, clock, new BondAccruedInterest(), v => v);
+        PostTool(book, clock, new Installment(), v => v);
+        PostTool(book, clock, new Lease(), v => v.Set("start", "2026-08-01"));
+        PostTool(book, clock, new ForeignCurrency(), v => v);
+        PostTool(book, clock, new AssetDisposal(), v => v.Set("cost", "800,000").Set("accumulated", "480,000"));
+        clock.Now = new DateTimeOffset(2026, 10, 1, 9, 0, 0, TimeSpan.Zero);
+        book.Post(new EntryDraft(new DateOnly(2026, 10, 1), "販売管理のソフトウェアを購入", [Dr(Software, 1_500_000), Cr(CurrentDeposit, 1_500_000)]));
+        clock.Now = new DateTimeOffset(2026, 11, 30, 9, 0, 0, TimeSpan.Zero);
+        book.Post(new EntryDraft(new DateOnly(2026, 11, 30), "法人税等の中間納付", [Dr(PrepaidIncomeTax, 600_000), Cr(CurrentDeposit, 600_000)]));
+        clock.Now = new DateTimeOffset(2027, 1, 31, 9, 0, 0, TimeSpan.Zero);
+        book.Post(new EntryDraft(new DateOnly(2027, 1, 31), "退職金の支払（退職給付引当金を取り崩す）", [Dr(RetirementBenefit, 500_000), Cr(OrdinaryDeposit, 500_000)]));
+        return book;
+    }
+
+    // ---------------------------------------------------------------- 製造業（工業簿記）
+
+    private static Book Factory()
+    {
+        var clock = new SampleClock();
+        var book = new Book("ひかり製作所", AccountPresets.Kind.Manufacturing, FiscalPeriod.AprilYear(2026), time: clock);
+        var rnd = new Random(20260404);
+        var d0 = book.Period.Start;
+        clock.Now = new DateTimeOffset(2026, 4, 1, 0, 0, 0, TimeSpan.Zero);
+        book.Post(new EntryDraft(d0, "前期繰越",
+        [
+            Dr(Cash, 300_000), Dr(CurrentDeposit, 5_000_000), Dr(AccountsReceivable, 2_500_000), Dr(Materials, 400_000), Dr(WorkInProcess, 600_000),
+            Dr(FinishedGoods, 900_000), Dr(Machinery, 12_000_000), Dr(Building, 8_000_000),
+            Cr(AccumulatedDepreciationMachinery, 4_800_000), Cr(AccumulatedDepreciationBuilding, 2_400_000), Cr(AccountsPayable, 1_800_000),
+            Cr(AccruedExpenses, 300_000), Cr(LongTermDebt, 6_000_000), Cr(WellKnown.Capital, 10_000_000), Cr(LegalReserve, 500_000), Cr(RetainedEarnings, 3_900_000),
+        ], EntryKind.Opening, "繰越"));
+
+        long prevSale = 2_500_000, prevBuy = 1_800_000;
+        const long LaborRate = 1_200; // 予定賃率
+        const long OverheadRate = 760; // 予定配賦率（直接作業時間 1 時間あたり）
+        foreach (var month in book.Period.Months())
+        {
+            var day = (int d) => new DateOnly(month.Year, month.Month, Math.Min(d, DateTime.DaysInMonth(month.Year, month.Month)));
+            double season = month.Month is 11 or 12 or 3 ? 1.15 : month.Month is 8 ? 0.85 : 1.0;
+            Post(book, clock, day(10), "売掛金の回収", Dr(CurrentDeposit, prevSale), Cr(AccountsReceivable, prevSale));
+            Post(book, clock, day(25), "買掛金の支払", Dr(AccountsPayable, prevBuy), Cr(CurrentDeposit, prevBuy));
+
+            long material = Round(1_150_000 * season * (0.95 + rnd.NextDouble() * 0.1), 1000);
+            Post(book, clock, day(3), "材料の購入（掛け）", Dr(Materials, material), Dr(SuspensePaidTax, Money.TaxOn(material, 10)), Cr(AccountsPayable, material + Money.TaxOn(material, 10)));
+            prevBuy = material + Money.TaxOn(material, 10);
+            long directMat = Round(material * 0.9, 1000), indirectMat = Round(material * 0.07, 1000);
+            Post(book, clock, day(28), "材料の消費（直接材料は仕掛品、間接材料は製造間接費）", Dr(WorkInProcess, directMat), Dr(WellKnown.Overhead, indirectMat), Cr(Materials, directMat + indirectMat));
+
+            int hours = (int)Math.Round(1000 * season * (0.97 + rnd.NextDouble() * 0.06));
+            long wagesPaid = Round(1_480_000 * season * (0.98 + rnd.NextDouble() * 0.06), 1000);
+            Post(book, clock, day(25), "工場の賃金の支払", Dr(Wages, wagesPaid), Cr(Deposits, 150_000), Cr(CurrentDeposit, wagesPaid - 150_000));
+            Post(book, clock, day(10), "源泉所得税・社会保険料の納付", Dr(Deposits, 150_000), Dr("5110", 120_000), Cr(CurrentDeposit, 270_000));
+            long direct = hours * LaborRate, indirect = Round(hours * 0.24, 1) * LaborRate;
+            Post(book, clock, day(28), $"賃金の消費（予定賃率 @{LaborRate:#,0}・直接作業 {hours:#,0} 時間）", Dr(WorkInProcess, direct), Dr(WellKnown.Overhead, indirect), Cr(Wages, direct + indirect));
+            long wageVar = wagesPaid - direct - indirect;
+            if (wageVar > 0) Post(book, clock, day(28), "賃率差異", Dr(WageRateVariance, wageVar), Cr(Wages, wageVar));
+            else if (wageVar < 0) Post(book, clock, day(28), "賃率差異", Dr(Wages, -wageVar), Cr(WageRateVariance, -wageVar));
+
+            long power = Round(230_000 * season * (0.95 + rnd.NextDouble() * 0.1), 100);
+            Post(book, clock, day(20), "工場の電力料・ガス代", Dr(WellKnown.Overhead, power), Dr(SuspensePaidTax, Money.TaxOn(power, 10)), Cr(CurrentDeposit, power + Money.TaxOn(power, 10)));
+            Post(book, clock, day(28), "工場の機械・建物の減価償却費（月割）", Dr(WellKnown.Overhead, 133_000), Cr(AccumulatedDepreciationMachinery, 100_000), Cr(AccumulatedDepreciationBuilding, 33_000));
+            long applied = hours * OverheadRate;
+            Post(book, clock, day(28), $"製造間接費の予定配賦（@{OverheadRate}・{hours:#,0} 時間）", Dr(WorkInProcess, applied), Cr(WellKnown.Overhead, applied));
+            long actualOh = indirectMat + indirect + power + 133_000;
+            long ohVar = applied - actualOh;
+            if (ohVar < 0) Post(book, clock, day(28), "製造間接費配賦差異", Dr(OverheadVariance, -ohVar), Cr(WellKnown.Overhead, -ohVar));
+            else if (ohVar > 0) Post(book, clock, day(28), "製造間接費配賦差異", Dr(WellKnown.Overhead, ohVar), Cr(OverheadVariance, ohVar));
+
+            long completed = Round((directMat + direct + applied) * 0.995, 1000);
+            Post(book, clock, day(30), "製品の完成", Dr(FinishedGoods, completed), Cr(WorkInProcess, completed));
+            long cogs = Round(completed * (0.97 + rnd.NextDouble() * 0.04), 1000);
+            long sale = Round(cogs * 1.38, 1000);
+            Post(book, clock, day(30), "製品の売上（掛け）", Dr(AccountsReceivable, sale + Money.TaxOn(sale, 10)), Cr(WellKnown.Sales, sale), Cr(SuspenseReceivedTax, Money.TaxOn(sale, 10)));
+            Post(book, clock, day(30), "売り上げた製品の原価", Dr(CostOfGoodsSold, cogs), Cr(FinishedGoods, cogs));
+            prevSale = sale + Money.TaxOn(sale, 10);
+            Post(book, clock, day(25), "本社の給料", Dr(Salaries, 420_000), Cr(CurrentDeposit, 420_000));
+            Post(book, clock, day(15), "広告宣伝費", Dr("5230", 60_000), Dr(SuspensePaidTax, 6_000), Cr(CurrentDeposit, 66_000));
+            if (month.Month is 9 or 3) Post(book, clock, day(30), "借入金の返済と利息（半年分）", Dr(LongTermDebt, 500_000), Dr(InterestExpense, 45_000), Cr(CurrentDeposit, 545_000));
         }
         return book;
     }

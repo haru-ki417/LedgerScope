@@ -1,0 +1,340 @@
+@inherits StateComponent
+@using LedgerScope.Core.Topics
+
+<div class="page-head">
+    <div>
+        <h1>論点ツール</h1>
+        <p class="lead">日商簿記 2 級の商業簿記・工業簿記と、1 級の主な論点を、例題の数字で計算します。数字を変えると計算し直し、出てきた仕訳はこの帳簿に記入できます（@TopicCatalog.All.Count 論点）。</p>
+    </div>
+</div>
+
+<div class="topics @(Current is null ? "" : "has-detail")">
+    <aside class="topic-list card">
+        <label class="topic-search"><Icon Name="search" Small="true" /><input class="input" placeholder="論点を探す（例: リース・連結・標準原価）" value="@_query" @oninput="e => _query = e.Value?.ToString() ?? string.Empty" /></label>
+        <div class="segments topic-filter">
+            @foreach (var f in Filters)
+            {
+                var key = f;
+                <button class="seg @(_filter == key ? "on" : "")" @onclick="() => _filter = key">@key</button>
+            }
+        </div>
+        @{ var shown = Visible().ToList(); }
+        @if (shown.Count == 0)
+        {
+            <p class="muted small" style="padding:12px 4px">見つかりませんでした。</p>
+        }
+        @foreach (var g in shown.GroupBy(t => (t.Branch, t.Area)))
+        {
+            <div class="topic-area">@g.Key.Branch.Label() ・ @g.Key.Area</div>
+            @foreach (var t in g)
+            {
+                var item = t;
+                <button class="topic-item @(Current?.Id == t.Id ? "on" : "")" @onclick="() => Open(item)">
+                    <span class="topic-item-title">@t.Title</span>
+                    <span class="grade grade-@((int)t.Grade)">@t.Grade.Label()</span>
+                </button>
+            }
+        }
+    </aside>
+
+    <section class="topic-detail">
+        @if (Current is not { } cur)
+        {
+            <div class="card topic-empty">
+                <Icon Name="calc" />
+                <p>左の一覧から論点を選んでください。例題の数字が入った状態で開きます。</p>
+            </div>
+        }
+        else
+        {
+            var topic = cur;
+            var values = ValuesFor(topic);
+            <div class="card topic-head">
+                <button class="btn small topic-back" @onclick="Close"><Icon Name="chevron" Small="true" />一覧へ</button>
+                <div class="topic-title-row">
+                    <h2>@topic.Title</h2>
+                    <span class="grade grade-@((int)topic.Grade)">@topic.Grade.Label()</span>
+                    <span class="badge">@topic.Branch.Label()・@topic.Area</span>
+                </div>
+                <p class="muted">@topic.Summary</p>
+            </div>
+
+            <div class="card topic-inputs">
+                <div class="card-head"><h3>入力</h3><span class="spacer"></span><button class="btn small" @onclick="() => Reset(topic)"><Icon Name="undo" Small="true" />例題に戻す</button></div>
+                <div class="topic-form">
+                    @foreach (var input in topic.Inputs.Where(i => !i.IsTable && (i.Visible?.Invoke(values) ?? true)))
+                    {
+                        var inp = input;
+                        <label class="field">
+                            <span>@inp.Label</span>
+                            @switch (inp.Kind)
+                            {
+                                case InputKind.Choice:
+                                    <select class="input" value="@values.Raw(inp.Id)" @onchange="e => SetScalar(values, inp.Id, e.Value)">
+                                        @foreach (var c in inp.Choices ?? []) { <option value="@c">@c</option> }
+                                    </select>
+                                    break;
+                                case InputKind.Date:
+                                    <input type="date" class="input" value="@values.Raw(inp.Id)" @onchange="e => SetScalar(values, inp.Id, e.Value)" />
+                                    break;
+                                default:
+                                    <div class="input-unit">
+                                        <input class="input @(inp.Kind == InputKind.Text ? "" : "num")" inputmode="@(inp.Kind == InputKind.Text ? "text" : "decimal")" value="@values.Raw(inp.Id)" @onchange="e => SetScalar(values, inp.Id, e.Value)" />
+                                        @if (inp.Unit is not null) { <em>@inp.Unit</em> }
+                                    </div>
+                                    break;
+                            }
+                            @if (inp.Help is not null) { <small class="muted">@inp.Help</small> }
+                        </label>
+                    }
+                </div>
+                @foreach (var input in topic.Inputs.Where(i => i.IsTable && (i.Visible?.Invoke(values) ?? true)))
+                {
+                    var inp = input;
+                    var rows = values.Tables[inp.Id];
+                    <div class="topic-table">
+                        <div class="topic-table-head"><strong>@inp.Label</strong>@if (inp.Help is not null) { <small class="muted">@inp.Help</small> }</div>
+                        <div class="table-wrap">
+                            <table class="table compact edit-table">
+                                <thead><tr>@foreach (var col in inp.Columns!) { <th>@col.Label</th> }<th></th></tr></thead>
+                                <tbody>
+                                    @for (int ri = 0; ri < rows.Count; ri++)
+                                    {
+                                        var rowIndex = ri;
+                                        <tr>
+                                            @for (int ci = 0; ci < inp.Columns!.Count; ci++)
+                                            {
+                                                var colIndex = ci;
+                                                var col = inp.Columns[ci];
+                                                var cell = colIndex < rows[rowIndex].Length ? rows[rowIndex][colIndex] : "";
+                                                <td>
+                                                    @if (col.Kind == InputKind.Choice)
+                                                    {
+                                                        <select class="input" value="@cell" @onchange="e => SetCell(values, inp.Id, rowIndex, colIndex, e.Value)">
+                                                            <option value=""></option>
+                                                            @foreach (var c in col.Choices ?? []) { <option value="@c">@c</option> }
+                                                        </select>
+                                                    }
+                                                    else if (col.Kind == InputKind.Date)
+                                                    {
+                                                        <input type="date" class="input" value="@cell" @onchange="e => SetCell(values, inp.Id, rowIndex, colIndex, e.Value)" />
+                                                    }
+                                                    else
+                                                    {
+                                                        <input class="input @(col.Kind == InputKind.Text ? "" : "num")" inputmode="@(col.Kind == InputKind.Text ? "text" : "decimal")" value="@cell" @onchange="e => SetCell(values, inp.Id, rowIndex, colIndex, e.Value)" aria-label="@col.Label" />
+                                                    }
+                                                </td>
+                                            }
+                                            <td><button class="icon-btn" title="この行を消す" @onclick="() => RemoveRow(values, inp.Id, rowIndex)"><Icon Name="trash" Small="true" /></button></td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                        <button class="btn small" @onclick="() => AddRow(values, inp)"><Icon Name="plus" Small="true" />行を足す</button>
+                    </div>
+                }
+            </div>
+
+            var (result, error) = Calculate(topic, values);
+            @if (error is not null)
+            {
+                <div class="notice warn"><Icon Name="alert" /><div>@error</div></div>
+            }
+            else if (result is not null)
+            {
+                <div class="card topic-result">
+                    <div class="card-head"><h3>計算</h3></div>
+                    <dl class="step-list">
+                        @foreach (var st in result.Steps)
+                        {
+                            <div class="step-row @(st.Strong ? "strong" : "")">
+                                <dt>@st.Label</dt>
+                                <dd><span class="num">@st.Value</span>@if (st.How is not null) { <small>@st.How</small> }</dd>
+                            </div>
+                        }
+                    </dl>
+                    @foreach (var tb in result.Tables)
+                    {
+                        <h4 class="topic-sub">@tb.Title</h4>
+                        <div class="table-wrap">
+                            <table class="table compact">
+                                <thead><tr>@for (int i = 0; i < tb.Headers.Count; i++) { <th class="@(tb.IsNumeric(i) ? "num" : "")">@tb.Headers[i]</th> }</tr></thead>
+                                <tbody>
+                                    @foreach (var row in tb.Rows)
+                                    {
+                                        <tr class="@(row.IsTotal ? "total" : "")">@for (int i = 0; i < row.Cells.Count; i++) { <td class="@(tb.IsNumeric(i) ? "num" : "")">@row.Cells[i]</td> }</tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </div>
+
+                @if (result.Entries.Count > 0)
+                {
+                    var postable = result.Entries.Where(e => e.Postable).ToList();
+                    <div class="card topic-entries">
+                        <div class="card-head">
+                            <h3>仕訳</h3>
+                            <span class="spacer"></span>
+                            @if (postable.Count > 1)
+                            {
+                                var ok = postable.Where(e => CanPost(e) is null).ToList();
+                                <button class="btn primary small" disabled="@(ok.Count == 0)" @onclick="() => Post(ok)"><Icon Name="plus" Small="true" />期間内の @ok.Count 件をまとめて記入</button>
+                            }
+                        </div>
+                        @if (MissingAccounts(postable) is { Count: > 0 } missing)
+                        {
+                            <p class="small muted">この帳簿にない科目（@string.Join("・", missing.Select(Topic.NameOf))）は、記入するときに勘定科目へ足します。</p>
+                        }
+                        @foreach (var re in result.Entries)
+                        {
+                            var entry = re;
+                            var why = entry.Postable ? CanPost(entry) : null;
+                            <div class="topic-entry">
+                                <div class="entry-view draft">
+                                    <div class="entry-view-head">
+                                        <span class="badge">@entry.When</span>
+                                        <span class="num">@entry.Draft.Date.ToString("yyyy/MM/dd", CultureInfo.InvariantCulture)</span>
+                                        <span class="entry-view-desc">@entry.Draft.Description</span>
+                                        @if (entry.Draft.Kind == EntryKind.Adjusting && entry.Postable) { <span class="badge accent">決算整理</span> }
+                                    </div>
+                                    <div class="entry-view-body">
+                                        <div class="dr-col">@foreach (var l in entry.Draft.Lines.Where(l => l.Side == Side.Debit)) { <div class="entry-view-line"><span>@AccName(l.AccountCode)</span><span class="num">@Money.Num(l.Amount)</span></div> }</div>
+                                        <div class="cr-col">@foreach (var l in entry.Draft.Lines.Where(l => l.Side == Side.Credit)) { <div class="entry-view-line"><span>@AccName(l.AccountCode)</span><span class="num">@Money.Num(l.Amount)</span></div> }</div>
+                                    </div>
+                                </div>
+                                <div class="topic-entry-foot">
+                                    @if (!entry.Postable)
+                                    {
+                                        <small class="muted">精算表の上の仕訳です（帳簿には記入しません）。</small>
+                                    }
+                                    else if (why is not null)
+                                    {
+                                        <small class="muted">@why</small>
+                                    }
+                                    else
+                                    {
+                                        <button class="btn small" @onclick="() => Post([entry])"><Icon Name="plus" Small="true" />この仕訳を記入</button>
+                                    }
+                                </div>
+                            </div>
+                        }
+                    </div>
+                }
+
+                @if (result.Notes.Count > 0)
+                {
+                    <div class="card topic-notes">
+                        <div class="card-head"><h3>ポイント</h3></div>
+                        <ul>@foreach (var n in result.Notes) { <li>@n</li> }</ul>
+                    </div>
+                }
+            }
+        }
+    </section>
+</div>
+
+@code {
+    private static readonly string[] Filters = ["すべて", "商業 2 級", "1 級", "工業簿記"];
+    private string _filter = Filters[0];
+    private string _query = "";
+
+    private Topic? Current => S.TopicId is { } id ? TopicCatalog.Find(id) : null;
+
+    private IEnumerable<Topic> Visible()
+    {
+        var q = _query.Trim();
+        return TopicCatalog.All.Where(t => _filter switch
+            {
+                "商業 2 級" => t.Branch == LedgerScope.Core.Topics.Branch.Commercial && t.Grade == Grade.Second,
+                "1 級" => t.Grade == Grade.First,
+                "工業簿記" => t.Branch == LedgerScope.Core.Topics.Branch.Industrial,
+                _ => true,
+            })
+            .Where(t => q.Length == 0 || t.Title.Contains(q, StringComparison.Ordinal) || t.Area.Contains(q, StringComparison.Ordinal) || t.Summary.Contains(q, StringComparison.Ordinal));
+    }
+
+    private Values ValuesFor(Topic t)
+    {
+        if (!S.TopicValues.TryGetValue(t.Id, out var v)) S.TopicValues[t.Id] = v = t.NewValues();
+        return v;
+    }
+
+    private async Task Open(Topic t)
+    {
+        S.TopicId = t.Id;
+        await Io.ScrollTopAsync();
+    }
+
+    private void Close() => S.TopicId = null;
+
+    private void Reset(Topic t) => S.TopicValues[t.Id] = t.NewValues();
+
+    private static void SetScalar(Values v, string id, object? value) => v.Set(id, value?.ToString() ?? "");
+
+    private static void SetCell(Values v, string id, int row, int col, object? value)
+    {
+        var rows = v.Tables[id];
+        if (row >= rows.Count) return;
+        var cells = rows[row];
+        if (col >= cells.Length) { Array.Resize(ref cells, col + 1); rows[row] = cells; }
+        cells[col] = value?.ToString() ?? "";
+    }
+
+    private static void AddRow(Values v, Input input) => v.Tables[input.Id].Add(new string[input.Columns!.Count]);
+
+    private static void RemoveRow(Values v, string id, int row)
+    {
+        var rows = v.Tables[id];
+        if (row < rows.Count) rows.RemoveAt(row);
+    }
+
+    private static (TopicResult? Result, string? Error) Calculate(Topic t, Values v)
+    {
+        try { return (t.Compute(v), null); }
+        catch (TopicInputException ex) { return (null, ex.Message); }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or OverflowException or DivideByZeroException or KeyNotFoundException)
+        {
+            return (null, "この入力では計算できません。数字を確かめてください。（" + ex.Message + "）");
+        }
+    }
+
+    private string AccName(string code) => B.Accounts.TryGet(code, out var a) ? a.Name : Topic.NameOf(code);
+
+    private List<string> MissingAccounts(IEnumerable<ResultEntry> entries) =>
+        [.. entries.SelectMany(e => e.Draft.Lines).Select(l => l.AccountCode).Distinct().Where(c => !B.Accounts.Contains(c) && AccountPresets.Catalog.Contains(c))];
+
+    /// <summary>記入できない理由（できるなら null）</summary>
+    private string? CanPost(ResultEntry e)
+    {
+        if (!B.Period.Contains(e.Draft.Date)) return $"日付（{e.Draft.Date:yyyy/M/d}）がこの帳簿の期間の外なので、記入できません。入力の日付を変えると記入できます。";
+        if (B.IsClosed) return "決算振替が済んでいるので、記入できません。";
+        if (B.LockedThrough is { } lk && e.Draft.Date <= lk) return $"{lk:yyyy/M/d} まで締めてあるので、記入できません。";
+        return null;
+    }
+
+    private async Task Post(IReadOnlyList<ResultEntry> entries)
+    {
+        if (entries.Count == 0) return;
+        try
+        {
+            foreach (var code in MissingAccounts(entries)) B.AddAccount(AccountPresets.Catalog.Get(code));
+        }
+        catch (ArgumentException ex)
+        {
+            S.ShowToast("科目を足せませんでした: " + ex.Message, true);
+            return;
+        }
+        var drafts = entries.Select(e => e.Draft with { Source = "論点ツール" }).ToList();
+        foreach (var d in drafts)
+        {
+            var v = B.Validate(d);
+            if (!v.IsValid) { S.ShowToast($"「{d.Description}」: {string.Join(" ", v.Errors)}", true); return; }
+        }
+        var posted = drafts.Select(B.Post).ToList();
+        await S.CommitAsync();
+        S.ShowToast($"仕訳を記入しました（No.{string.Join("・", posted.Select(p => p.No))}）。");
+    }
+}

@@ -20,6 +20,9 @@ public static class Nav
             new(Page.Closing, "flag", "決算整理・振替", "7"),
             new(Page.Statements, "report", "財務諸表", "8"),
         ]),
+        new("論点", [
+            new(Page.Topics, "calc", "論点ツール"),
+        ]),
         new("データ", [
             new(Page.Bank, "bank", "銀行明細の取り込み", "9"),
             new(Page.Audit, "shield", "監査・改ざん検知", "0"),

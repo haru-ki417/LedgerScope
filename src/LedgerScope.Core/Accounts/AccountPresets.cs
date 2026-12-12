@@ -12,19 +12,38 @@ public static class AccountPresets
         Commerce,
         /// <summary>診療所（医業収益・医薬品費など、病院会計準則の考え方に近い科目を足したもの）</summary>
         Clinic,
+        /// <summary>株式会社（日商簿記 2 級の商業簿記と、1 級の主な論点の科目まで）</summary>
+        Corporate,
+        /// <summary>製造業（株式会社の科目に、工業簿記の材料・仕掛品・製品・賃金・製造間接費・原価差異を足したもの）</summary>
+        Manufacturing,
     }
 
     public static string Label(this Kind k) => k switch
     {
         Kind.Commerce => "商品売買業（簿記 3 級の科目）",
         Kind.Clinic => "診療所（医業の科目）",
+        Kind.Corporate => "株式会社（簿記 2 級・1 級の科目）",
+        Kind.Manufacturing => "製造業（工業簿記の科目も）",
         _ => k.ToString(),
     };
 
-    public static ChartOfAccounts Create(Kind kind) => kind == Kind.Clinic
+    public static ChartOfAccounts Create(Kind kind) => kind switch
+    {
         // 診療所では、在庫は商品ではなく医薬品・診療材料
-        ? new([.. Common().Select(a => a.Code == WellKnown.Inventory ? a with { Name = "医薬品・診療材料", Kana = "いやくひんしんりょうざいりょう" } : a), .. ClinicOnly()])
-        : new([.. Common(), .. CommerceOnly()]);
+        Kind.Clinic => new([.. Common().Select(a => a.Code == WellKnown.Inventory ? a with { Name = "医薬品・診療材料", Kana = "いやくひんしんりょうざいりょう" } : a), .. ClinicOnly()]),
+        Kind.Corporate => new([.. CorporateBase(), .. Advanced()]),
+        Kind.Manufacturing => new([.. CorporateBase(), .. Advanced(), .. Factory()]),
+        _ => new([.. Common(), .. CommerceOnly()]),
+    };
+
+    /// <summary>
+    /// すべての科目（2 級・1 級・工業簿記まで）。論点ツールの仕訳に、帳簿にない科目が出てきたとき、ここから足す。
+    /// </summary>
+    public static ChartOfAccounts Catalog { get; } = Create(Kind.Manufacturing);
+
+    /// <summary>株式会社の基本の科目（差入保証金・長期貸付金は「投資その他の資産」に置く）</summary>
+    private static IEnumerable<Account> CorporateBase() =>
+        Common().Select(a => a.Code is "1570" or "1580" ? a with { Group = Investments } : a).Concat(CommerceOnly());
 
     /// <summary>どちらの業種でも使う科目</summary>
     private static IEnumerable<Account> Common() =>
@@ -127,6 +146,134 @@ public static class AccountPresets
         new("4100", "受取手数料", Revenue, NonOperatingIncome, Kana: "うけとりてすうりょう"),
         new(WellKnown.Purchases, "仕入", Expense, CostOfSales, Kana: "しいれ"),
         new("5010", "発送費", Expense, SellingAndAdmin, Kana: "はっそうひ"),
+    ];
+
+    /// <summary>2 級の商業簿記と、1 級の主な論点で使う科目</summary>
+    private static IEnumerable<Account> Advanced() =>
+    [
+        // ---- 流動資産
+        new(WellKnown.ContractAsset, "契約資産", Asset, CurrentAssets, Kana: "けいやくしさん"),
+        new(WellKnown.DishonoredNotes, "不渡手形", Asset, CurrentAssets, Kana: "ふわたりてがた"),
+        new(WellKnown.NonTradeNotesReceivable, "営業外受取手形", Asset, CurrentAssets, Kana: "えいぎょうがいうけとりてがた"),
+        new(WellKnown.TradingSecurities, "売買目的有価証券", Asset, CurrentAssets, Kana: "ばいばいもくてきゆうかしょうけん"),
+        new(WellKnown.Merchandise, "商品", Asset, CurrentAssets, Kana: "しょうひん"),
+        new(WellKnown.PrepaidInterest, "前払利息", Asset, CurrentAssets, Kana: "まえばらいりそく"),
+        new(WellKnown.Unsettled, "未決算", Asset, CurrentAssets, Kana: "みけっさん"),
+        // ---- 有形固定資産
+        new(WellKnown.Structures, "構築物", Asset, FixedAssets, Kana: "こうちくぶつ"),
+        new(WellKnown.Machinery, "機械装置", Asset, FixedAssets, Kana: "きかいそうち"),
+        new(WellKnown.LeaseAssets, "リース資産", Asset, FixedAssets, Kana: "りーすしさん"),
+        new(WellKnown.ConstructionInProgress, "建設仮勘定", Asset, FixedAssets, Kana: "けんせつかりかんじょう"),
+        new(WellKnown.AccumulatedDepreciationMachinery, "機械装置減価償却累計額", Asset, FixedAssets, IsContra: true, ContraOf: WellKnown.Machinery, Kana: "きかいそうちげんかしょうきゃくるいけいがく"),
+        new(WellKnown.AccumulatedDepreciationLease, "リース資産減価償却累計額", Asset, FixedAssets, IsContra: true, ContraOf: WellKnown.LeaseAssets, Kana: "りーすしさんげんかしょうきゃくるいけいがく"),
+        new(WellKnown.AccumulatedDepreciationStructures, "構築物減価償却累計額", Asset, FixedAssets, IsContra: true, ContraOf: WellKnown.Structures, Kana: "こうちくぶつげんかしょうきゃくるいけいがく"),
+        // ---- 無形固定資産
+        new(WellKnown.Goodwill, "のれん", Asset, IntangibleAssets, Kana: "のれん"),
+        new(WellKnown.Software, "ソフトウェア", Asset, IntangibleAssets, Kana: "そふとうぇあ"),
+        new(WellKnown.SoftwareInProgress, "ソフトウェア仮勘定", Asset, IntangibleAssets, Kana: "そふとうぇあかりかんじょう"),
+        new(WellKnown.Patent, "特許権", Asset, IntangibleAssets, Kana: "とっきょけん"),
+        // ---- 投資その他の資産
+        new(WellKnown.HeldToMaturity, "満期保有目的債券", Asset, Investments, Kana: "まんきほゆうもくてきさいけん"),
+        new(WellKnown.SubsidiaryStock, "子会社株式", Asset, Investments, Kana: "こがいしゃかぶしき"),
+        new(WellKnown.AffiliateStock, "関連会社株式", Asset, Investments, Kana: "かんれんがいしゃかぶしき"),
+        new(WellKnown.AvailableForSale, "その他有価証券", Asset, Investments, Kana: "そのたゆうかしょうけん"),
+        new(WellKnown.LongTermPrepaid, "長期前払費用", Asset, Investments, Kana: "ちょうきまえばらいひよう"),
+        new(WellKnown.DeferredTaxAsset, "繰延税金資産", Asset, Investments, Kana: "くりのべぜいきんしさん"),
+        new(WellKnown.Branch, "支店", Asset, Investments, Kana: "してん"),
+
+        // ---- 負債
+        new(WellKnown.NonTradeNotesPayable, "営業外支払手形", Liability, CurrentLiabilities, Kana: "えいぎょうがいしはらいてがた"),
+        new(WellKnown.ContractLiability, "契約負債", Liability, CurrentLiabilities, Kana: "けいやくふさい"),
+        new(WellKnown.DividendsPayable, "未払配当金", Liability, CurrentLiabilities, Kana: "みばらいはいとうきん"),
+        new(WellKnown.RefundLiability, "返金負債", Liability, CurrentLiabilities, Kana: "へんきんふさい"),
+        new(WellKnown.WarrantyProvision, "商品保証引当金", Liability, CurrentLiabilities, Kana: "しょうひんほしょうひきあてきん"),
+        new(WellKnown.BonusProvision, "賞与引当金", Liability, CurrentLiabilities, Kana: "しょうよひきあてきん"),
+        new(WellKnown.RepairProvision, "修繕引当金", Liability, CurrentLiabilities, Kana: "しゅうぜんひきあてきん"),
+        new(WellKnown.ConstructionLossProvision, "工事損失引当金", Liability, CurrentLiabilities, Kana: "こうじそんしつひきあてきん"),
+        new(WellKnown.GuaranteeObligation, "保証債務", Liability, CurrentLiabilities, Kana: "ほしょうさいむ"),
+        new(WellKnown.Bonds, "社債", Liability, LongTermLiabilities, Kana: "しゃさい"),
+        new(WellKnown.LeaseObligation, "リース債務", Liability, LongTermLiabilities, Kana: "りーすさいむ"),
+        new(WellKnown.RetirementBenefit, "退職給付引当金", Liability, LongTermLiabilities, Kana: "たいしょくきゅうふひきあてきん"),
+        new(WellKnown.AssetRetirementObligation, "資産除去債務", Liability, LongTermLiabilities, Kana: "しさんじょきょさいむ"),
+        new(WellKnown.DeferredTaxLiability, "繰延税金負債", Liability, LongTermLiabilities, Kana: "くりのべぜいきんふさい"),
+        new(WellKnown.LongTermOtherPayable, "長期未払金", Liability, LongTermLiabilities, Kana: "ちょうきみばらいきん"),
+        new(WellKnown.HeadOffice, "本店", Liability, LongTermLiabilities, Kana: "ほんてん"),
+
+        // ---- 純資産
+        new(WellKnown.CapitalReserve, "資本準備金", Equity, CapitalSurplus, Kana: "しほんじゅんびきん"),
+        new(WellKnown.OtherCapitalSurplus, "その他資本剰余金", Equity, CapitalSurplus, Kana: "そのたしほんじょうよきん"),
+        new(WellKnown.GeneralReserve, "別途積立金", Equity, RetainedEarnings, Kana: "べっとつみたてきん"),
+        new(WellKnown.TreasuryStock, "自己株式", Equity, StatementGroup.TreasuryStock, IsContra: true, Kana: "じこかぶしき"),
+        new(WellKnown.ValuationDifference, "その他有価証券評価差額金", Equity, ValuationDifferences, Kana: "そのたゆうかしょうけんひょうかさがくきん"),
+
+        // ---- 収益
+        new(WellKnown.ServiceRevenue, "役務収益", Revenue, StatementGroup.Sales, Kana: "えきむしゅうえき"),
+        new(WellKnown.ConstructionRevenue, "工事収益", Revenue, StatementGroup.Sales, Kana: "こうじしゅうえき"),
+        new(WellKnown.DividendIncome, "受取配当金", Revenue, NonOperatingIncome, Kana: "うけとりはいとうきん"),
+        new(WellKnown.SecuritiesInterest, "有価証券利息", Revenue, NonOperatingIncome, Kana: "ゆうかしょうけんりそく"),
+        new(WellKnown.GainOnSecurities, "有価証券売却益", Revenue, NonOperatingIncome, Kana: "ゆうかしょうけんばいきゃくえき"),
+        new(WellKnown.SecuritiesValuationGain, "有価証券評価益", Revenue, NonOperatingIncome, Kana: "ゆうかしょうけんひょうかえき"),
+        new(WellKnown.FxGain, "為替差益", Revenue, NonOperatingIncome, Kana: "かわせさえき"),
+        new(WellKnown.GainOnBondRedemption, "社債償還益", Revenue, NonOperatingIncome, Kana: "しゃさいしょうかんえき"),
+        new(WellKnown.WarrantyReversal, "商品保証引当金戻入", Revenue, NonOperatingIncome, Kana: "しょうひんほしょうひきあてきんもどしいれ"),
+        new(WellKnown.GuaranteeReversal, "保証債務取崩益", Revenue, NonOperatingIncome, Kana: "ほしょうさいむとりくずしえき"),
+        new(WellKnown.EquityMethodGain, "持分法による投資利益", Revenue, NonOperatingIncome, Kana: "もちぶんほうによるとうしりえき"),
+        new(WellKnown.GainOnInvestmentSecurities, "投資有価証券売却益", Revenue, ExtraordinaryGains, Kana: "とうしゆうかしょうけんばいきゃくえき"),
+        new(WellKnown.SubsidyGain, "国庫補助金受贈益", Revenue, ExtraordinaryGains, Kana: "こっこほじょきんじゅぞうえき"),
+        new(WellKnown.InsuranceGain, "保険差益", Revenue, ExtraordinaryGains, Kana: "ほけんさえき"),
+        new(WellKnown.NegativeGoodwill, "負ののれん発生益", Revenue, ExtraordinaryGains, Kana: "ふののれんはっせいえき"),
+
+        // ---- 費用
+        new(WellKnown.CostOfGoodsSold, "売上原価", Expense, CostOfSales, Kana: "うりあげげんか"),
+        new(WellKnown.ServiceCost, "役務原価", Expense, CostOfSales, Kana: "えきむげんか"),
+        new(WellKnown.ConstructionCost, "工事原価", Expense, CostOfSales, Kana: "こうじげんか"),
+        new(WellKnown.InventoryValuationLoss, "商品評価損", Expense, CostOfSales, Kana: "しょうひんひょうかそん"),
+        new(WellKnown.ConstructionLossProvisionExpense, "工事損失引当金繰入", Expense, CostOfSales, Kana: "こうじそんしつひきあてきんくりいれ"),
+        new(WellKnown.InventoryShrinkage, "棚卸減耗損", Expense, SellingAndAdmin, Kana: "たなおろしげんもうそん"),
+        new(WellKnown.WarrantyExpense, "商品保証引当金繰入", Expense, SellingAndAdmin, Kana: "しょうひんほしょうひきあてきんくりいれ"),
+        new(WellKnown.BonusProvisionExpense, "賞与引当金繰入", Expense, SellingAndAdmin, Kana: "しょうよひきあてきんくりいれ"),
+        new(WellKnown.RepairProvisionExpense, "修繕引当金繰入", Expense, SellingAndAdmin, Kana: "しゅうぜんひきあてきんくりいれ"),
+        new(WellKnown.RetirementBenefitExpense, "退職給付費用", Expense, SellingAndAdmin, Kana: "たいしょくきゅうふひよう"),
+        new(WellKnown.GoodwillAmortization, "のれん償却", Expense, SellingAndAdmin, Kana: "のれんしょうきゃく"),
+        new(WellKnown.SoftwareAmortization, "ソフトウェア償却", Expense, SellingAndAdmin, Kana: "そふとうぇあしょうきゃく"),
+        new(WellKnown.ResearchAndDevelopment, "研究開発費", Expense, SellingAndAdmin, Kana: "けんきゅうかいはつひ"),
+        new(WellKnown.Bonus, "賞与", Expense, SellingAndAdmin, Kana: "しょうよ"),
+        new(WellKnown.PatentAmortization, "特許権償却", Expense, SellingAndAdmin, Kana: "とっきょけんしょうきゃく"),
+        new(WellKnown.LeaseExpense, "支払リース料", Expense, SellingAndAdmin, Kana: "しはらいりーすりょう"),
+        new(WellKnown.LossOnNotesDiscount, "手形売却損", Expense, NonOperatingExpenses, Kana: "てがたばいきゃくそん"),
+        new(WellKnown.LossOnSecurities, "有価証券売却損", Expense, NonOperatingExpenses, Kana: "ゆうかしょうけんばいきゃくそん"),
+        new(WellKnown.SecuritiesValuationLoss, "有価証券評価損", Expense, NonOperatingExpenses, Kana: "ゆうかしょうけんひょうかそん"),
+        new(WellKnown.FxLoss, "為替差損", Expense, NonOperatingExpenses, Kana: "かわせさそん"),
+        new(WellKnown.LossOnElectronicReceivable, "電子記録債権売却損", Expense, NonOperatingExpenses, Kana: "でんしきろくさいけんばいきゃくそん"),
+        new(WellKnown.BondInterest, "社債利息", Expense, NonOperatingExpenses, Kana: "しゃさいりそく"),
+        new(WellKnown.LossOnBondRedemption, "社債償還損", Expense, NonOperatingExpenses, Kana: "しゃさいしょうかんそん"),
+        new(WellKnown.BondIssuanceCost, "社債発行費", Expense, NonOperatingExpenses, Kana: "しゃさいはっこうひ"),
+        new(WellKnown.StockIssuanceCost, "株式交付費", Expense, NonOperatingExpenses, Kana: "かぶしきこうふひ"),
+        new(WellKnown.OrganizationCost, "創立費", Expense, NonOperatingExpenses, Kana: "そうりつひ"),
+        new(WellKnown.EquityMethodLoss, "持分法による投資損失", Expense, NonOperatingExpenses, Kana: "もちぶんほうによるとうしそんしつ"),
+        new(WellKnown.GuaranteeExpense, "保証債務費用", Expense, NonOperatingExpenses, Kana: "ほしょうさいむひよう"),
+        new(WellKnown.FireLoss, "火災損失", Expense, ExtraordinaryLosses, Kana: "かさいそんしつ"),
+        new(WellKnown.ImpairmentLoss, "減損損失", Expense, ExtraordinaryLosses, Kana: "げんそんそんしつ"),
+        new(WellKnown.CompressionLoss, "固定資産圧縮損", Expense, ExtraordinaryLosses, Kana: "こていしさんあっしゅくそん"),
+        new(WellKnown.LossOnInvestmentSecurities, "投資有価証券売却損", Expense, ExtraordinaryLosses, Kana: "とうしゆうかしょうけんばいきゃくそん"),
+        new(WellKnown.InvestmentSecuritiesValuationLoss, "投資有価証券評価損", Expense, ExtraordinaryLosses, Kana: "とうしゆうかしょうけんひょうかそん"),
+        new(WellKnown.DeferredTaxExpense, "法人税等調整額", Expense, IncomeTaxes, Kana: "ほうじんぜいとうちょうせいがく"),
+    ];
+
+    /// <summary>工業簿記の科目（材料・仕掛品・製品と、製造の勘定）</summary>
+    private static IEnumerable<Account> Factory() =>
+    [
+        new(WellKnown.Materials, "材料", Asset, CurrentAssets, Kana: "ざいりょう"),
+        new(WellKnown.WorkInProcess, "仕掛品", Asset, CurrentAssets, Kana: "しかかりひん"),
+        new(WellKnown.FinishedGoods, "製品", Asset, CurrentAssets, Kana: "せいひん"),
+        new(WellKnown.Wages, "賃金・給料", Expense, Manufacturing, Kana: "ちんぎんきゅうりょう"),
+        new(WellKnown.Overhead, "製造間接費", Expense, Manufacturing, Kana: "せいぞうかんせつひ"),
+        new(WellKnown.OutsourcedProcessing, "外注加工賃", Expense, Manufacturing, Kana: "がいちゅうかこうちん"),
+        new(WellKnown.FactoryExpenses, "経費", Expense, Manufacturing, Kana: "けいひ"),
+        new(WellKnown.MaterialPriceVariance, "材料消費価格差異", Expense, Manufacturing, Kana: "ざいりょうしょうひかかくさい"),
+        new(WellKnown.WageRateVariance, "賃率差異", Expense, Manufacturing, Kana: "ちんりつさい"),
+        new(WellKnown.OverheadVariance, "製造間接費配賦差異", Expense, Manufacturing, Kana: "せいぞうかんせつひはいふさい"),
+        new(WellKnown.StandardCostVariance, "原価差異", Expense, Manufacturing, Kana: "げんかさい"),
     ];
 
     /// <summary>診療所の科目（医業収益・医業費用）</summary>

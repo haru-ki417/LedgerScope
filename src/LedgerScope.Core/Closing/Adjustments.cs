@@ -64,7 +64,7 @@ public static class Adjustments
     {
         if (ratePercent < 0 || ratePercent > 100) throw new ArgumentOutOfRangeException(nameof(ratePercent), "設定率は 0〜100% です。");
         var totals = Balances.Collect(book, Stage.BeforeAdjustment);
-        long receivables = book.Accounts.Where(a => WellKnown.TradeReceivables.Contains(a.Code) || a.Code == "1130")
+        long receivables = book.Accounts.Where(a => WellKnown.TradeReceivables.Contains(a.Code))
             .Sum(a => totals.GetValueOrDefault(a.Code).BalanceFor(a));
         long target = (long)Math.Floor(receivables * ratePercent / 100m);
         long current = totals.GetValueOrDefault(WellKnown.Allowance).BalanceFor(book.Accounts.Get(WellKnown.Allowance));

@@ -24,11 +24,20 @@ public enum Side
 public enum StatementGroup
 {
     CurrentAssets,
+    /// <summary>有形固定資産（3 級の帳簿では、固定資産をすべてここに置く）</summary>
     FixedAssets,
+    IntangibleAssets,
+    /// <summary>投資その他の資産</summary>
+    Investments,
     CurrentLiabilities,
     LongTermLiabilities,
     Capital,
+    CapitalSurplus,
     RetainedEarnings,
+    /// <summary>自己株式（株主資本から差し引く）</summary>
+    TreasuryStock,
+    /// <summary>評価・換算差額等（その他有価証券評価差額金など）</summary>
+    ValuationDifferences,
     Sales,
     CostOfSales,
     SellingAndAdmin,
@@ -37,12 +46,14 @@ public enum StatementGroup
     ExtraordinaryGains,
     ExtraordinaryLosses,
     IncomeTaxes,
+    /// <summary>製造の勘定（賃金・製造間接費・原価差異など。製品の原価へ流れて、ふつう期末には 0 になる。残れば売上原価に含めて表示）</summary>
+    Manufacturing,
     /// <summary>決算振替で使う「損益」勘定など、財務諸表に出さない勘定</summary>
     Closing,
 }
 
 /// <summary>勘定科目</summary>
-/// <param name="Code">科目コード（4 桁。先頭の数字で区分が分かる: 1 資産・2 負債・3 純資産・4 収益・5 費用・9 決算用）</param>
+/// <param name="Code">科目コード（4 桁。先頭の数字で区分が分かる: 1 資産・2 負債・3 純資産・4 収益・5 費用・6 製造・9 決算用）</param>
 /// <param name="Name">科目名</param>
 /// <param name="Category">区分</param>
 /// <param name="Group">財務諸表での表示区分</param>
@@ -69,6 +80,9 @@ public sealed record Account(
             return IsContra ? Opposite(side) : side;
         }
     }
+
+    /// <summary>固定資産（有形・無形・投資その他）の区分か</summary>
+    public bool IsNonCurrentAsset => Group is StatementGroup.FixedAssets or StatementGroup.IntangibleAssets or StatementGroup.Investments;
 
     /// <summary>貸借対照表の勘定か（決算で次の期に残高を繰り越す勘定）</summary>
     public bool IsBalanceSheet => Category is AccountCategory.Asset or AccountCategory.Liability or AccountCategory.Equity && Group != StatementGroup.Closing;
@@ -98,10 +112,15 @@ public static class AccountCategoryText
     public static string Label(this StatementGroup g) => g switch
     {
         StatementGroup.CurrentAssets => "流動資産",
-        StatementGroup.FixedAssets => "固定資産",
+        StatementGroup.FixedAssets => "有形固定資産",
+        StatementGroup.IntangibleAssets => "無形固定資産",
+        StatementGroup.Investments => "投資その他の資産",
         StatementGroup.CurrentLiabilities => "流動負債",
         StatementGroup.LongTermLiabilities => "固定負債",
         StatementGroup.Capital => "資本金",
+        StatementGroup.CapitalSurplus => "資本剰余金",
+        StatementGroup.TreasuryStock => "自己株式",
+        StatementGroup.ValuationDifferences => "評価・換算差額等",
         StatementGroup.RetainedEarnings => "利益剰余金",
         StatementGroup.Sales => "売上高",
         StatementGroup.CostOfSales => "売上原価",
@@ -111,6 +130,7 @@ public static class AccountCategoryText
         StatementGroup.ExtraordinaryGains => "特別利益",
         StatementGroup.ExtraordinaryLosses => "特別損失",
         StatementGroup.IncomeTaxes => "法人税等",
+        StatementGroup.Manufacturing => "製造の勘定",
         StatementGroup.Closing => "決算用",
         _ => g.ToString(),
     };
@@ -118,12 +138,12 @@ public static class AccountCategoryText
     /// <summary>その表示区分に置ける区分か（勘定科目を追加するときの確認）</summary>
     public static bool Allows(this StatementGroup g, AccountCategory c) => g switch
     {
-        StatementGroup.CurrentAssets or StatementGroup.FixedAssets => c == AccountCategory.Asset,
+        StatementGroup.CurrentAssets or StatementGroup.FixedAssets or StatementGroup.IntangibleAssets or StatementGroup.Investments => c == AccountCategory.Asset,
         StatementGroup.CurrentLiabilities or StatementGroup.LongTermLiabilities => c == AccountCategory.Liability,
-        StatementGroup.Capital or StatementGroup.RetainedEarnings => c == AccountCategory.Equity,
+        StatementGroup.Capital or StatementGroup.CapitalSurplus or StatementGroup.RetainedEarnings or StatementGroup.TreasuryStock or StatementGroup.ValuationDifferences => c == AccountCategory.Equity,
         StatementGroup.Sales or StatementGroup.NonOperatingIncome or StatementGroup.ExtraordinaryGains => c == AccountCategory.Revenue,
         StatementGroup.CostOfSales or StatementGroup.SellingAndAdmin or StatementGroup.NonOperatingExpenses
-            or StatementGroup.ExtraordinaryLosses or StatementGroup.IncomeTaxes => c == AccountCategory.Expense,
+            or StatementGroup.ExtraordinaryLosses or StatementGroup.IncomeTaxes or StatementGroup.Manufacturing => c == AccountCategory.Expense,
         StatementGroup.Closing => c == AccountCategory.Equity,
         _ => false,
     };

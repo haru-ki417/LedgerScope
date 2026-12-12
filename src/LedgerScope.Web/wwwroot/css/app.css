@@ -218,6 +218,63 @@ code { font-family: var(--num); font-size: 11.5px; }
 .bank-table td { vertical-align: middle; }
 
 /* ---------------------------------------------------------------- 狭い画面 */
+/* ---------------------------------------------------------------- 論点ツール
+   左にコマンドの一覧、右に入力・計算・仕訳。級は小さな札（3 級は灰、2 級はシアン、1 級はアンバー） */
+.topics { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 14px; align-items: start; }
+.topic-list { position: sticky; top: 92px; max-height: calc(100dvh - 110px); overflow-y: auto; padding: 10px 8px; }
+.topic-search { display: flex; align-items: center; gap: 6px; padding: 0 4px 8px; color: var(--muted); }
+.topic-search .input { flex: 1; min-width: 0; }
+.topic-filter { margin: 0 4px 8px; }
+.topic-area { font-size: 11px; color: var(--faint); letter-spacing: .03em; margin: 12px 6px 4px; }
+.topic-item { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; border: 0; background: transparent; color: var(--text); padding: 7px 8px; border-radius: 2px; font: inherit; font-size: 13px; cursor: pointer; border-left: 2px solid transparent; }
+.topic-item:hover { background: var(--hover); }
+.topic-item.on { background: var(--raised); border-left-color: var(--cr); color: #fff; }
+.topic-item-title { flex: 1; min-width: 0; line-height: 1.4; }
+.grade { flex: none; font: 600 10.5px var(--num); padding: 1px 6px; border: 1px solid currentColor; border-radius: 2px; letter-spacing: .02em; }
+.grade-0 { color: var(--muted); }
+.grade-1 { color: var(--dr); }
+.grade-2 { color: var(--cr); }
+.topic-detail { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.topic-empty { display: flex; align-items: center; gap: 12px; color: var(--muted); padding: 28px 18px; }
+.topic-back { display: none; margin-bottom: 8px; }
+.topic-back .icon { transform: rotate(90deg); }
+.topic-title-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.topic-title-row h2 { margin: 0; font-size: 18px; }
+.topic-head p { margin: 8px 0 0; }
+.topic-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px 14px; }
+.topic-form .field small { display: block; margin-top: 3px; line-height: 1.45; }
+.topic-table { margin-top: 16px; }
+.topic-table-head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; margin-bottom: 6px; }
+.edit-table td { padding: 3px 4px; }
+.edit-table .input { min-width: 92px; padding: 5px 7px; }
+.edit-table select.input { min-width: 150px; }
+.topic-table > .btn { margin-top: 8px; }
+.step-list { margin: 0; display: grid; gap: 0; }
+.step-row { display: grid; grid-template-columns: minmax(150px, 34%) minmax(0, 1fr); gap: 12px; padding: 7px 2px; border-bottom: 1px solid var(--line); }
+.step-row dt { color: var(--muted); }
+.step-row dd { margin: 0; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.step-row dd .num { white-space: normal; overflow-wrap: anywhere; }
+.step-row dd small { color: var(--faint); line-height: 1.45; }
+.step-row.strong dt { color: var(--text); font-weight: 700; }
+.step-row.strong .num { color: var(--cr); font-weight: 700; font-size: 15px; }
+.topic-sub { margin: 18px 0 6px; font-size: 13px; color: var(--muted); font-weight: 600; }
+.topic-result tr.total td { font-weight: 700; border-top: 1px solid var(--line-strong); }
+.topic-entry { margin-top: 10px; }
+.topic-entry-foot { display: flex; justify-content: flex-end; margin-top: 4px; }
+.topic-entry-foot small { text-align: right; }
+.topic-notes ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; color: var(--muted); line-height: 1.6; }
+.statement-tabs { display: flex; }
+.equity-table td, .equity-table th { white-space: nowrap; }
+
+@media (max-width: 900px) {
+  .topics { grid-template-columns: minmax(0, 1fr); }
+  .topic-list { position: static; max-height: none; }
+  .topics.has-detail .topic-list { display: none; }
+  .topics:not(.has-detail) .topic-detail { display: none; }
+  .topic-back { display: inline-flex; }
+  .step-row { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+}
+
 @media (max-width: 860px) {
   .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: 48px 30px minmax(0, 1fr); grid-template-areas: "top" "ticker" "main"; }
   .main { padding: 12px 10px calc(84px + env(safe-area-inset-bottom)); }
@@ -234,3 +291,7 @@ code { font-family: var(--num); font-size: 11.5px; }
 }
 
 @media (prefers-reduced-motion: reduce) { .tick-status .dot { animation: none; } }
+
+/* 論点ツールと財務諸表の表（狭い画面で読みやすく） */
+.edit-table input.input:not(.num) { min-width: 190px; }
+.equity-table th:first-child, .equity-table td:first-child { position: sticky; left: 0; background: var(--panel); z-index: 2; }

@@ -42,9 +42,10 @@ public sealed class IncomeStatement
     public static IncomeStatement Build(Book book, Stage stage = Stage.AfterAdjustment)
     {
         var totals = Balances.Collect(book, stage == Stage.All ? Stage.AfterAdjustment : stage);
-        StatementSection Section(StatementGroup g, string? title = null)
+        StatementSection Section(StatementGroup g, string? title = null, StatementGroup? also = null)
         {
-            var lines = book.Accounts.Where(a => a.Group == g && totals.ContainsKey(a.Code))
+            // 製造の勘定（原価差異など）が期末に残っていれば、売上原価に含めて表示する
+            var lines = book.Accounts.Where(a => (a.Group == g || a.Group == also) && totals.ContainsKey(a.Code))
                 .Select(a =>
                 {
                     long v = totals[a.Code].BalanceFor(a);
@@ -60,7 +61,7 @@ public sealed class IncomeStatement
         {
             Period = book.Period,
             Sales = Section(StatementGroup.Sales, clinic ? "医業収益" : null),
-            CostOfSales = Section(StatementGroup.CostOfSales, clinic ? "材料費（医薬品・診療材料）" : null),
+            CostOfSales = Section(StatementGroup.CostOfSales, clinic ? "材料費（医薬品・診療材料）" : null, StatementGroup.Manufacturing),
             SellingAndAdmin = Section(StatementGroup.SellingAndAdmin, clinic ? "医業費用（材料費を除く）" : null),
             NonOperatingIncome = Section(StatementGroup.NonOperatingIncome, clinic ? "医業外収益" : null),
             NonOperatingExpenses = Section(StatementGroup.NonOperatingExpenses, clinic ? "医業外費用" : null),
@@ -105,12 +106,32 @@ public sealed class BalanceSheet
     public required DateOnly AsOf { get; init; }
     public required StatementSection CurrentAssets { get; init; }
     public required StatementSection FixedAssets { get; init; }
+    public required StatementSection IntangibleAssets { get; init; }
+    public required StatementSection Investments { get; init; }
     public required StatementSection CurrentLiabilities { get; init; }
     public required StatementSection LongTermLiabilities { get; init; }
     public required StatementSection Equity { get; init; }
     public required long NetIncome { get; init; }
 
-    public long TotalAssets => CurrentAssets.Total + FixedAssets.Total;
+    /// <summary>固定資産の合計（有形・無形・投資その他の資産）</summary>
+    public long NonCurrentAssets => FixedAssets.Total + IntangibleAssets.Total + Investments.Total;
+    public long TotalAssets => CurrentAssets.Total + NonCurrentAssets;
+
+    /// <summary>資産の部の区分（残高のない無形・投資その他は出さない。3 級の帳簿では「固定資産」とだけ書く）</summary>
+    public IEnumerable<StatementSection> AssetSections
+    {
+        get
+        {
+            yield return CurrentAssets;
+            bool detailed = IntangibleAssets.Lines.Count > 0 || Investments.Lines.Count > 0;
+            yield return detailed ? FixedAssets : FixedAssets with { Title = "固定資産" };
+            if (IntangibleAssets.Lines.Count > 0) yield return IntangibleAssets;
+            if (Investments.Lines.Count > 0) yield return Investments;
+        }
+    }
+
+    /// <summary>株主資本の合計（資本金・資本剰余金・利益剰余金 − 自己株式）</summary>
+    public required long ShareholdersEquity { get; init; }
     public long TotalLiabilities => CurrentLiabilities.Total + LongTermLiabilities.Total;
     public long TotalEquity => Equity.Total;
     public long TotalLiabilitiesAndEquity => TotalLiabilities + TotalEquity;
@@ -154,13 +175,51 @@ public sealed class BalanceSheet
             return new StatementSection(g.Label(), lines, lines.Sum(l => l.Amount));
         }
 
-        // 純資産: 資本金・利益剰余金。繰越利益剰余金には当期純利益を足す
-        var equity = new List<StatementLine>();
-        foreach (var a in book.Accounts.Where(a => a.Group is StatementGroup.Capital or StatementGroup.RetainedEarnings))
+        // 純資産: 株主資本（資本金・資本剰余金・利益剰余金・自己株式）と評価・換算差額等。繰越利益剰余金には当期純利益を足す
+        long Value(Account a)
         {
             long v = totals.TryGetValue(a.Code, out var t) ? t.BalanceFor(a) : 0;
             if (a.Code == WellKnown.RetainedEarnings) v += pl.NetIncome;
-            if (v != 0 || a.Code == WellKnown.RetainedEarnings) equity.Add(new StatementLine(a.Name, v, a.Code));
+            return a.IsContra ? -v : v;
+        }
+        var equity = new List<StatementLine>();
+        long shareholders = 0, valuation = 0;
+        bool detailed = book.Accounts.Any(a => a.Group is StatementGroup.CapitalSurplus or StatementGroup.TreasuryStock or StatementGroup.ValuationDifferences && totals.TryGetValue(a.Code, out var t) && t.Net != 0);
+        if (!detailed)
+        {
+            foreach (var a in book.Accounts.Where(a => a.Group is StatementGroup.Capital or StatementGroup.RetainedEarnings))
+            {
+                long v = Value(a);
+                if (v != 0 || a.Code == WellKnown.RetainedEarnings) equity.Add(new StatementLine(a.Name, v, a.Code));
+                shareholders += v;
+            }
+        }
+        else
+        {
+            equity.Add(new StatementLine("株主資本", 0, Indent: 0));
+            void Group(StatementGroup g, string? title)
+            {
+                var items = book.Accounts.Where(a => a.Group == g).Select(a => (a, v: Value(a))).Where(x => x.v != 0 || x.a.Code == WellKnown.RetainedEarnings).ToList();
+                if (items.Count == 0) return;
+                if (title is not null) equity.Add(new StatementLine(title, 0, Indent: 1));
+                foreach (var (a, v) in items) equity.Add(new StatementLine(a.Name, v, a.Code, title is not null ? 2 : 1));
+                long sum = items.Sum(x => x.v);
+                if (title is not null) equity.Add(new StatementLine($"{title}合計", sum, Indent: 1, IsSubtotal: true));
+                shareholders += sum;
+            }
+            Group(StatementGroup.Capital, null);
+            Group(StatementGroup.CapitalSurplus, "資本剰余金");
+            Group(StatementGroup.RetainedEarnings, "利益剰余金");
+            Group(StatementGroup.TreasuryStock, null);
+            equity.Add(new StatementLine("株主資本合計", shareholders, Indent: 0, IsSubtotal: true));
+            var vals = book.Accounts.Where(a => a.Group == StatementGroup.ValuationDifferences).Select(a => (a, v: Value(a))).Where(x => x.v != 0).ToList();
+            if (vals.Count > 0)
+            {
+                equity.Add(new StatementLine("評価・換算差額等", 0, Indent: 0));
+                foreach (var (a, v) in vals) equity.Add(new StatementLine(a.Name, v, a.Code));
+                valuation = vals.Sum(x => x.v);
+                equity.Add(new StatementLine("評価・換算差額等合計", valuation, Indent: 0, IsSubtotal: true));
+            }
         }
 
         return new BalanceSheet
@@ -168,12 +227,15 @@ public sealed class BalanceSheet
             AsOf = book.Period.End,
             CurrentAssets = Assets(StatementGroup.CurrentAssets),
             FixedAssets = Assets(StatementGroup.FixedAssets),
+            IntangibleAssets = Assets(StatementGroup.IntangibleAssets),
+            Investments = Assets(StatementGroup.Investments),
             CurrentLiabilities = Plain(StatementGroup.CurrentLiabilities),
             LongTermLiabilities = Plain(StatementGroup.LongTermLiabilities),
-            Equity = new StatementSection("純資産", equity, equity.Sum(l => l.Amount)),
+            Equity = new StatementSection("純資産", equity, shareholders + valuation),
+            ShareholdersEquity = shareholders,
             NetIncome = pl.NetIncome,
         };
     }
 
-    private static bool IsTradeReceivable(string code) => WellKnown.TradeReceivables.Contains(code) || code == "1130";
+    private static bool IsTradeReceivable(string code) => WellKnown.TradeReceivables.Contains(code);
 }

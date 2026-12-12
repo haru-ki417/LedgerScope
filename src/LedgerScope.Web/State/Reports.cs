@@ -56,7 +56,7 @@ h2, table { break-inside: avoid; } tr { break-inside: avoid; }
 
         sb.Append(CultureInfo.InvariantCulture, $"<h2>貸借対照表（{bs.AsOf:yyyy年M月d日}現在）</h2><div class=\"cols\"><table>");
         sb.Append("<tr class=\"sub\"><td>資産の部</td><td></td></tr>");
-        foreach (var sec in new[] { bs.CurrentAssets, bs.FixedAssets })
+        foreach (var sec in bs.AssetSections)
         {
             sb.Append(CultureInfo.InvariantCulture, $"<tr><td><b>{H(sec.Title)}</b></td><td></td></tr>");
             foreach (var l in sec.Lines) sb.Append(CultureInfo.InvariantCulture, $"<tr><td class=\"i{l.Indent}\">{H(l.Label)}</td><td class=\"num\">{Money.Num(l.Amount)}</td></tr>");
@@ -70,9 +70,46 @@ h2, table { break-inside: avoid; } tr { break-inside: avoid; }
         }
         sb.Append(CultureInfo.InvariantCulture, $"<tr class=\"total\"><td>負債合計</td><td class=\"num\">{Money.Num(bs.TotalLiabilities)}</td></tr>");
         sb.Append("<tr class=\"sub\"><td>純資産の部</td><td></td></tr>");
-        foreach (var l in bs.Equity.Lines) sb.Append(CultureInfo.InvariantCulture, $"<tr><td class=\"i1\">{H(l.Label)}</td><td class=\"num\">{Money.Num(l.Amount)}</td></tr>");
+        foreach (var l in bs.Equity.Lines)
+        {
+            if (l.Code is null && !l.IsSubtotal) sb.Append(CultureInfo.InvariantCulture, $"<tr><td class=\"i{l.Indent}\"><b>{H(l.Label)}</b></td><td></td></tr>");
+            else sb.Append(CultureInfo.InvariantCulture, $"<tr class=\"{(l.IsSubtotal ? "total" : "")}\"><td class=\"i{Math.Max(l.IsSubtotal ? 0 : 1, l.Indent)}\">{H(l.Label)}</td><td class=\"num\">{Money.Num(l.Amount)}</td></tr>");
+        }
         sb.Append(CultureInfo.InvariantCulture, $"<tr class=\"total\"><td>純資産合計</td><td class=\"num\">{Money.Num(bs.TotalEquity)}</td></tr>");
         sb.Append(CultureInfo.InvariantCulture, $"<tr class=\"total\"><td>負債・純資産合計</td><td class=\"num\">{Money.Num(bs.TotalLiabilitiesAndEquity)}</td></tr></table></div>");
+
+        var cf = CashFlowStatement.Build(book);
+        sb.Append("<h2>キャッシュ・フロー計算書（直接法）</h2><table>");
+        void CfBlock(string title, IEnumerable<ReportLine> lines, long total)
+        {
+            sb.Append(CultureInfo.InvariantCulture, $"<tr class=\"sub\"><td>{H(title)}</td><td></td></tr>");
+            foreach (var l in lines) sb.Append(CultureInfo.InvariantCulture, $"<tr class=\"{(l.IsTotal ? "total" : "")}\"><td class=\"{(l.IsTotal ? "" : "i1")}\">{H(l.Label)}</td><td class=\"num\">{Money.Num(l.Amount)}</td></tr>");
+            sb.Append(CultureInfo.InvariantCulture, $"<tr class=\"total\"><td>{H(title)}の合計</td><td class=\"num\">{Money.Num(total)}</td></tr>");
+        }
+        CfBlock("営業活動によるキャッシュ・フロー", cf.Operating, cf.OperatingTotal);
+        CfBlock("投資活動によるキャッシュ・フロー", cf.Investing, cf.InvestingTotal);
+        CfBlock("財務活動によるキャッシュ・フロー", cf.Financing, cf.FinancingTotal);
+        sb.Append(CultureInfo.InvariantCulture, $"<tr><td>現金及び現金同等物の期首残高</td><td class=\"num\">{Money.Num(cf.CashAtStart)}</td></tr><tr class=\"total\"><td>現金及び現金同等物の期末残高</td><td class=\"num\">{Money.Num(cf.CashAtEnd)}</td></tr></table>");
+
+        var eq = EquityChangesStatement.Build(book);
+        sb.Append("<h2>株主資本等変動計算書</h2><table><tr><th></th>");
+        foreach (var c in eq.Columns) sb.Append(CultureInfo.InvariantCulture, $"<th class=\"num\">{H(c.Name)}</th>");
+        sb.Append("<th class=\"num\">合計</th></tr>");
+        foreach (var (label, amounts, total) in eq.Rows)
+        {
+            sb.Append(CultureInfo.InvariantCulture, $"<tr class=\"{(total ? "total" : "")}\"><td>{H(label)}</td>");
+            foreach (var a in amounts) sb.Append(CultureInfo.InvariantCulture, $"<td class=\"num\">{(a == 0 && !total ? "" : Money.Num(a))}</td>");
+            sb.Append(CultureInfo.InvariantCulture, $"<td class=\"num\">{Money.Num(amounts.Sum())}</td></tr>");
+        }
+        sb.Append("</table>");
+
+        if (ManufacturingCostReport.Applies(book))
+        {
+            var m = ManufacturingCostReport.Build(book);
+            sb.Append("<h2>製造原価報告書</h2><table>");
+            foreach (var l in m.Lines) sb.Append(CultureInfo.InvariantCulture, $"<tr class=\"{(l.IsTotal ? "total" : "")}\"><td class=\"{(l.IsTotal ? "" : "i1")}\">{H(l.Label)}</td><td class=\"num\">{Money.Num(l.Amount)}</td></tr>");
+            sb.Append("</table>");
+        }
 
         sb.Append("<h2>決算整理後残高試算表</h2><table><tr><th>勘定科目</th><th class=\"num\">借方残高</th><th class=\"num\">貸方残高</th></tr>");
         foreach (var r in tb.Rows.Where(r => r.DebitBalance != 0 || r.CreditBalance != 0))

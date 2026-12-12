@@ -16,6 +16,7 @@ public enum Page
     Worksheet,
     Closing,
     Statements,
+    Topics,
     Bank,
     Audit,
     Accounts,
@@ -43,6 +44,10 @@ public sealed class BookState(BrowserIo io)
 
     /// <summary>仕訳帳で目立たせる仕訳</summary>
     public int? FocusEntry { get; set; }
+
+    /// <summary>論点ツールで開いている論点と、論点ごとの入力（画面を切りかえても消えないように）</summary>
+    public string? TopicId { get; set; }
+    public Dictionary<string, LedgerScope.Core.Topics.Values> TopicValues { get; } = [];
 
     /// <summary>入力中の仕訳（画面を切りかえても消えないように、ここに持つ）</summary>
     public EntryForm Form { get; } = new();
