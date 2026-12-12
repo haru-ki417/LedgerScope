@@ -1,0 +1,62 @@
+@* 折れ線グラフ（基準の線を引ける）。SVG で描く *@
+@{
+    int n = Labels.Count;
+    double w = Width, h = Height, left = 52, right = 12, top = 12, bottom = h - 26;
+    var values = Series.SelectMany(s => s.Values).Where(v => !double.IsNaN(v)).ToList();
+    if (Reference is { } rv) values.Add(rv);
+    if (values.Count == 0) values.Add(0);
+    var scale = ChartScale.Nice(values.Min(), values.Max(), 5, IncludeZero);
+    double X(int i) => n <= 1 ? (left + w - right) / 2 : left + (w - left - right) * i / (n - 1);
+}
+<svg class="chart" viewBox="0 0 @ChartScale.F(w) @ChartScale.F(h)" role="img" aria-label="@AriaLabel">
+    @foreach (var t in scale.Ticks())
+    {
+        double y = scale.Map(t, top, bottom);
+        <line class="@(t == 0 ? "zero" : "grid-line")" x1="@ChartScale.F(left)" x2="@ChartScale.F(w - right)" y1="@ChartScale.F(y)" y2="@ChartScale.F(y)" />
+        <g><text x="@ChartScale.F(left - 6)" y="@ChartScale.F(y + 4)" text-anchor="end">@(TickFormat?.Invoke(t) ?? ChartScale.Compact(t))</text></g>
+    }
+    @if (Reference is { } r)
+    {
+        double ry = scale.Map(r, top, bottom);
+        <line x1="@ChartScale.F(left)" x2="@ChartScale.F(w - right)" y1="@ChartScale.F(ry)" y2="@ChartScale.F(ry)" stroke="var(--neg)" stroke-width="1.2" stroke-dasharray="5 4" />
+        @if (ReferenceLabel is not null)
+        {
+            <g><text x="@ChartScale.F(w - right)" y="@ChartScale.F(ry - 5)" text-anchor="end" style="fill:var(--neg)">@ReferenceLabel</text></g>
+        }
+    }
+    @foreach (var s in Series)
+    {
+        var pts = Enumerable.Range(0, Math.Min(n, s.Values.Count)).Where(i => !double.IsNaN(s.Values[i])).Select(i => $"{ChartScale.F(X(i))},{ChartScale.F(scale.Map(s.Values[i], top, bottom))}");
+        <polyline points="@string.Join(" ", pts)" fill="none" stroke="@s.Color" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="@(s.Dashed ? "6 5" : null)" />
+        @for (int i = 0; i < Math.Min(n, s.Values.Count); i++)
+        {
+            if (double.IsNaN(s.Values[i])) continue;
+            <circle cx="@ChartScale.F(X(i))" cy="@ChartScale.F(scale.Map(s.Values[i], top, bottom))" r="@(n > 24 ? "1.8" : "3.2")" fill="var(--panel)" stroke="@s.Color" stroke-width="2"><title>@Labels[i] @s.Name: @(Format?.Invoke(s.Values[i]) ?? ChartScale.Compact(s.Values[i]))</title></circle>
+        }
+    }
+    @for (int i = 0; i < n; i++)
+    {
+        if (n <= 14 || i % Math.Ceiling(n / 10.0) == 0 || i == n - 1)
+        {
+            <g><text x="@ChartScale.F(X(i))" y="@ChartScale.F(h - 8)" text-anchor="middle">@Labels[i]</text></g>
+        }
+    }
+</svg>
+@if (ShowLegend && Series.Count > 1)
+{
+    <div class="legend">@foreach (var s in Series) { <span><i style="background:@s.Color"></i>@s.Name</span> }</div>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<string> Labels { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlyList<ChartSeries> Series { get; set; } = [];
+    [Parameter] public double Width { get; set; } = 640;
+    [Parameter] public double Height { get; set; } = 220;
+    [Parameter] public double? Reference { get; set; }
+    [Parameter] public string? ReferenceLabel { get; set; }
+    [Parameter] public bool IncludeZero { get; set; } = true;
+    [Parameter] public Func<double, string>? Format { get; set; }
+    [Parameter] public Func<double, string>? TickFormat { get; set; }
+    [Parameter] public bool ShowLegend { get; set; } = true;
+    [Parameter] public string AriaLabel { get; set; } = "折れ線グラフ";
+}

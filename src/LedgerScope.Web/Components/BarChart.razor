@@ -1,0 +1,66 @@
+@* 縦の棒グラフ（並べる・積み上げる）。SVG で描く *@
+@{
+    int n = Labels.Count;
+    double w = Width, h = Height, left = 52, right = 8, top = 10, bottom = h - 26;
+    var all = Stacked
+        ? Enumerable.Range(0, n).SelectMany(i => new[] { Series.Sum(s => Math.Max(0, s.Values.ElementAtOrDefault(i))), Series.Sum(s => Math.Min(0, s.Values.ElementAtOrDefault(i))) })
+        : Series.SelectMany(s => s.Values);
+    var list = all.DefaultIfEmpty(0).ToList();
+    var scale = ChartScale.Nice(list.Min(), list.Max());
+    double slot = (w - left - right) / Math.Max(1, n);
+    int groups = Stacked ? 1 : Math.Max(1, Series.Count);
+    double barW = Math.Min(34, slot * 0.72 / groups);
+    double zeroY = scale.Map(0, top, bottom);
+}
+<svg class="chart" viewBox="0 0 @ChartScale.F(w) @ChartScale.F(h)" role="img" aria-label="@AriaLabel">
+    @foreach (var t in scale.Ticks())
+    {
+        double y = scale.Map(t, top, bottom);
+        <line class="@(t == 0 ? "zero" : "grid-line")" x1="@ChartScale.F(left)" x2="@ChartScale.F(w - right)" y1="@ChartScale.F(y)" y2="@ChartScale.F(y)" />
+        <g><text x="@ChartScale.F(left - 6)" y="@ChartScale.F(y + 4)" text-anchor="end">@ChartScale.Compact(t)</text></g>
+    }
+    @for (int i = 0; i < n; i++)
+    {
+        double cx = left + slot * (i + 0.5);
+        double posAcc = 0, negAcc = 0;
+        for (int s = 0; s < Series.Count; s++)
+        {
+            double v = Series[s].Values.ElementAtOrDefault(i);
+            double x, y0, y1;
+            if (Stacked)
+            {
+                x = cx - barW / 2;
+                if (v >= 0) { y0 = scale.Map(posAcc, top, bottom); posAcc += v; y1 = scale.Map(posAcc, top, bottom); }
+                else { y0 = scale.Map(negAcc, top, bottom); negAcc += v; y1 = scale.Map(negAcc, top, bottom); }
+            }
+            else
+            {
+                x = cx - barW * groups / 2 + barW * s;
+                y0 = zeroY; y1 = scale.Map(v, top, bottom);
+            }
+            double yTop = Math.Min(y0, y1), hh = Math.Abs(y1 - y0);
+            var label = $"{Labels[i]} {Series[s].Name}: {(Format?.Invoke(v) ?? ChartScale.Compact(v))}";
+            <rect x="@ChartScale.F(x + (Stacked ? 0 : 1))" y="@ChartScale.F(yTop)" width="@ChartScale.F(Math.Max(1, barW - (Stacked ? 0 : 2)))" height="@ChartScale.F(Math.Max(0.5, hh))" rx="2" fill="@Series[s].Color" opacity="@(Highlight is { } hl && hl != i ? "0.45" : "1")"><title>@label</title></rect>
+        }
+        if (n <= 16 || i % Math.Ceiling(n / 12.0) == 0)
+        {
+            <g><text x="@ChartScale.F(cx)" y="@ChartScale.F(h - 8)" text-anchor="middle">@Labels[i]</text></g>
+        }
+    }
+</svg>
+@if (ShowLegend && Series.Count > 1)
+{
+    <div class="legend">@foreach (var s in Series) { <span><i style="background:@s.Color"></i>@s.Name</span> }</div>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<string> Labels { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlyList<ChartSeries> Series { get; set; } = [];
+    [Parameter] public bool Stacked { get; set; }
+    [Parameter] public double Width { get; set; } = 640;
+    [Parameter] public double Height { get; set; } = 220;
+    [Parameter] public Func<double, string>? Format { get; set; }
+    [Parameter] public bool ShowLegend { get; set; } = true;
+    [Parameter] public int? Highlight { get; set; }
+    [Parameter] public string AriaLabel { get; set; } = "棒グラフ";
+}

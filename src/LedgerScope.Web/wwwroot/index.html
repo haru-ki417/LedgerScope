@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>LedgerScope — 複式簿記の会計システム</title>
+    <meta name="description" content="仕訳から総勘定元帳・試算表・精算表・財務諸表まで。決算整理・決算振替・改ざんの検知もできる、ブラウザーだけで動く複式簿記の会計システム。" />
+    <meta name="theme-color" content="#2f5bd3" />
+    <base href="/LedgerScope/" />
+    <link rel="icon" type="image/svg+xml" href="icons/icon.svg" />
+    <link rel="apple-touch-icon" href="icons/icon-192.png" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="stylesheet" href="css/base.css" />
+    <link rel="stylesheet" href="css/app.css" />
+    <script type="importmap"></script>
+</head>
+<body>
+    <div id="app">
+        <div class="boot">
+            <svg class="boot-logo" viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="5" width="28" height="22" rx="4" fill="#2f5bd3" /><path d="M16 8v16" stroke="#fff" stroke-width="2" /><path d="M6 12h6M6 16h6M6 20h4M20 12h6M20 16h6M22 20h4" stroke="#fff" stroke-width="1.8" stroke-linecap="round" /></svg>
+            <div class="boot-name">LedgerScope</div>
+            <div class="boot-bar"><span></span></div>
+            <div class="boot-text">読み込んでいます… <span class="boot-pct"></span></div>
+            <noscript><p>このアプリを使うには JavaScript を有効にしてください。</p></noscript>
+        </div>
+    </div>
+    <div id="blazor-error-ui" role="alert">
+        問題が起きました。<a href="" class="reload">読み込み直す</a>
+        <a class="dismiss" aria-label="閉じる">✕</a>
+    </div>
+    <script src="_framework/blazor.webassembly#[.{fingerprint}].js" autostart="false"></script>
+    <script src="js/boot.js"></script>
+</body>
+</html>

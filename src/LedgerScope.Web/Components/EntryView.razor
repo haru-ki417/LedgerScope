@@ -1,0 +1,48 @@
+@* 仕訳 1 件を、借方・貸方の 2 列で見せる *@
+<div class="entry-view @(Reversed ? "reversed" : "") @(Highlight ? "highlight" : "")" id="entry-@Entry.No">
+    <div class="entry-view-head">
+        <span class="num faint">No.@Entry.No</span>
+        <span class="num">@Entry.Date.ToString("yyyy/MM/dd", CultureInfo.InvariantCulture)</span>
+        <span class="entry-view-desc">@Entry.Description</span>
+        @if (Entry.Kind != EntryKind.Normal)
+        {
+            <span class="badge @(Entry.Kind == EntryKind.Reversal ? "neg" : "accent")">@Entry.Kind.Label()</span>
+        }
+        @if (Reversed)
+        {
+            <span class="badge neg">取消済み</span>
+        }
+        @if (Entry.Source is { } src && src != "手入力")
+        {
+            <span class="badge">@src</span>
+        }
+        <span class="spacer"></span>
+        @if (Actions is not null) { @Actions }
+    </div>
+    <div class="entry-view-body">
+        <div>
+            @foreach (var l in Entry.Debits)
+            {
+                <div class="entry-view-line"><span>@Book.Accounts.Get(l.AccountCode).Name @if (l.Memo is not null) { <small class="muted">（@l.Memo）</small> }</span><span class="num">@Money.Num(l.Amount)</span></div>
+            }
+        </div>
+        <div>
+            @foreach (var l in Entry.Credits)
+            {
+                <div class="entry-view-line"><span>@Book.Accounts.Get(l.AccountCode).Name @if (l.Memo is not null) { <small class="muted">（@l.Memo）</small> }</span><span class="num">@Money.Num(l.Amount)</span></div>
+            }
+        </div>
+    </div>
+    @if (Entry.Reason is not null)
+    {
+        <div class="small muted" style="margin-top:4px">取消の理由: @Entry.Reason（仕訳 @Entry.ReversesNo を取消）</div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public JournalEntry Entry { get; set; } = default!;
+    [Parameter, EditorRequired] public Book Book { get; set; } = default!;
+    [Parameter] public bool Reversed { get; set; }
+    [Parameter] public bool Highlight { get; set; }
+    [Parameter] public RenderFragment? Actions { get; set; }
+}

@@ -1,0 +1,17 @@
+<Modal Title="LedgerScope について" OnClose="OnClose">
+    <ChildContent>
+        <p><b>LedgerScope</b> は、複式簿記の帳簿をブラウザーだけで付けられる会計システムです。仕訳から元帳・試算表・精算表・財務諸表までを自動で作り、決算整理と決算振替、次の期への繰り越しまでできます。</p>
+        <ul class="small">
+            <li>計算の部品（LedgerScope.Core）は画面から切り離した C# のライブラリで、xUnit のテストで確かめています（借方と貸方が必ず一致することを、乱数で作った仕訳でも確かめています）。</li>
+            <li>仕訳は記入したあと書きかえず、取消仕訳で直します。SHA-256 の指紋の鎖で、帳簿のファイルの書きかえを見つけます。</li>
+            <li>データはこのブラウザーの中だけに保存し、どこにも送りません。CSV の書き出しは、Excel で式が動かないように対策しています。</li>
+            <li>見本の会社・取引はすべて架空です。</li>
+        </ul>
+        <p class="small muted">学習・個人用のソフトウェアです。税務申告や監査の代わりにはなりません。法人税等・消費税の計算は簡単な見積もりです。</p>
+        <p class="small">C# / Blazor WebAssembly (.NET 10) ・ © 2026 Haruki Takahashi ・ <a href="https://github.com/haru-ki417/LedgerScope" target="_blank" rel="noopener">GitHub</a></p>
+    </ChildContent>
+</Modal>
+
+@code {
+    [Parameter] public EventCallback OnClose { get; set; }
+}

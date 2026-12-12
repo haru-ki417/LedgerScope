@@ -1,0 +1,108 @@
+@inherits StateComponent
+
+<div class="page-head">
+    <div>
+        <h1>帳簿の設定</h1>
+        <p class="lead">会社名・消費税率・月の締めなど。</p>
+    </div>
+</div>
+
+<div class="grid two">
+    <div class="card">
+        <div class="card-head"><h3>基本</h3></div>
+        <label class="field"><span>会社名</span><input class="input" value="@B.CompanyName" @onchange="SetName" maxlength="60" /></label>
+        <div class="field-row" style="margin-top:10px">
+            <div class="field"><span>業種（科目表）</span><div style="padding-top:6px">@B.Industry.Label()</div></div>
+            <div class="field"><span>会計期間</span><div style="padding-top:6px">@B.Period.Label</div></div>
+        </div>
+        <label class="field" style="margin-top:10px;max-width:200px"><span>消費税率（税を分けるときに使う）</span>
+            <select class="input" value="@B.TaxRatePercent" @onchange="SetTax">
+                <option value="10">10%（標準）</option>
+                <option value="8">8%（軽減税率）</option>
+                <option value="0">分けない（免税・非課税）</option>
+            </select>
+        </label>
+    </div>
+
+    <div class="card">
+        <div class="card-head"><h3>月の締め</h3></div>
+        <p class="small muted">締めた日までの日付では、仕訳を足したり取り消したりできなくなります。月次決算のあとに、数字が動かないようにするためのものです。締めは戻せません。</p>
+        <p>今の締め: <b>@(B.LockedThrough is { } lk ? lk.ToString("yyyy年M月d日", CultureInfo.InvariantCulture) + " まで" : "なし")</b></p>
+        <div class="row">
+            <select class="input" style="width:auto" @bind="_lockMonth">
+                @foreach (var m in B.Period.Months().Where(m => B.LockedThrough is null || m.AddMonths(1).AddDays(-1) > B.LockedThrough))
+                {
+                    <option value="@m.AddMonths(1).AddDays(-1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)">@m.ToString("yyyy年M月", CultureInfo.InvariantCulture) 末まで</option>
+                }
+            </select>
+            <button class="btn" @onclick="Lock" disabled="@string.IsNullOrEmpty(_lockMonth)"><Icon Name="lock" />締める</button>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-head"><h3>帳簿の保存先</h3></div>
+        <p class="small">帳簿は、この端末のこのブラウザーの中にだけ保存します（サーバーには送りません）。ブラウザーのデータを消すと帳簿も消えるので、ときどき「ファイル → 帳簿を保存」でファイルに書き出してください。</p>
+        <p class="small">いまの状態: <b>@(S.SampleTitle is not null ? "見本を表示中（保存していません）" : S.SavedLocally ? "このブラウザーに保存済み" : "保存できていません")</b></p>
+        <div class="row">
+            <button class="btn" @onclick="OnNewBook"><Icon Name="plus" />新しい帳簿</button>
+            <button class="btn danger" @onclick="() => _confirmForget = true">このブラウザーから消す</button>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-head"><h3>ほかのアプリとつなぐ</h3></div>
+        <p class="small"><b>HospitalScope</b>（病院の経営分析）: 「ファイル → 財務データ（JSON）」で書き出したファイルを読み込むと、この帳簿の数字で経営指標を出せます。</p>
+        <p class="small"><b>CapexScope</b>（医療機器の投資判断）: 投資計画から作った仕訳（取得・減価償却）を「ファイル → 仕訳を取り込む」で読み込めます。</p>
+    </div>
+</div>
+
+@if (_confirmForget)
+{
+    <Modal Title="このブラウザーから帳簿を消す" OnClose="() => _confirmForget = false">
+        <ChildContent><p>このブラウザーに保存した帳簿を消し、見本に戻します。ファイルに保存していなければ、元に戻せません。</p></ChildContent>
+        <Footer>
+            <button class="btn" @onclick="() => _confirmForget = false">やめる</button>
+            <button class="btn primary" @onclick="Forget">消す</button>
+        </Footer>
+    </Modal>
+}
+
+@code {
+    [Parameter] public EventCallback OnNewBook { get; set; }
+
+    private string _lockMonth = "";
+    private bool _confirmForget;
+
+    private async Task SetName(ChangeEventArgs e)
+    {
+        var v = e.Value?.ToString()?.Trim();
+        if (string.IsNullOrEmpty(v)) return;
+        B.CompanyName = v;
+        await S.CommitAsync();
+    }
+
+    private async Task SetTax(ChangeEventArgs e)
+    {
+        B.TaxRatePercent = int.Parse(e.Value!.ToString()!, CultureInfo.InvariantCulture);
+        await S.CommitAsync();
+    }
+
+    private async Task Lock()
+    {
+        try
+        {
+            B.Lock(DateOnly.ParseExact(_lockMonth, "yyyy-MM-dd", CultureInfo.InvariantCulture));
+            await S.CommitAsync();
+            S.ShowToast("締めました。");
+            _lockMonth = "";
+        }
+        catch (InvalidOperationException ex) { S.ShowToast(ex.Message, true); }
+    }
+
+    private async Task Forget()
+    {
+        _confirmForget = false;
+        await S.ForgetLocalAsync();
+        S.ShowToast("このブラウザーから帳簿を消しました。");
+    }
+}

@@ -1,0 +1,361 @@
+@inherits StateComponent
+
+<div class="page-head">
+    <div>
+        <h1>決算整理・決算振替</h1>
+        <p class="lead">期末に、帳簿の残高を正しい期間の金額に直し（決算整理）、収益・費用を締め切ります（決算振替）。上から順に進めます。</p>
+    </div>
+</div>
+
+@if (B.IsClosed)
+{
+    <div class="card" style="margin-bottom:16px">
+        <div class="card-head"><h2><Icon Name="check" Class="pos" /> 決算振替まで済んでいます</h2></div>
+        <p>収益・費用の勘定は「損益」を通して繰越利益剰余金に振り替えられ、0 になっています。財務諸表は「財務諸表」で見られます。</p>
+        <div class="row">
+            <button class="btn primary" @onclick="() => _confirmCarry = true"><Icon Name="arrow-right" />次の期へ繰り越す</button>
+            <button class="btn" @onclick="() => _confirmReopen = true"><Icon Name="undo" />決算振替を取り消す</button>
+        </div>
+    </div>
+}
+
+<div class="steps">
+    @* ① 売上原価 *@
+    <section class="card step @(Done("期末の") ? "done" : "")">
+        <div class="card-head"><span class="step-no">1</span><h3>売上原価（@(InventoryName)の棚卸）</h3>@StepBadge(Done("期末の"))</div>
+        <p class="small muted">期首の在庫を@(PurchaseName)に足し、期末に残った在庫を差し引きます。これで@(PurchaseName)の残高が、売れた分の原価（売上原価）になります。</p>
+        <div class="field-row">
+            <div class="field"><span>期首の@(InventoryName)（帳簿から）</span><div class="num strong" style="padding-top:6px">@Money.Yen(Balances.Of(B, WellKnown.Inventory, Stage.BeforeAdjustment))</div></div>
+            <label class="field"><span>期末の@(InventoryName)（実地棚卸）</span><div class="input-unit"><input class="input num" inputmode="numeric" value="@(_ending is { } e ? Money.Num(e) : "")" @onchange="ev => _ending = Money.Parse(ev.Value?.ToString())" placeholder="0" /><em>円</em></div></label>
+        </div>
+        @if (_ending is { } ending && ending >= 0)
+        {
+            var drafts = Adjustments.CostOfSales(B, ending);
+            @foreach (var d in drafts) { <DraftView Draft="d" Book="B" /> }
+            <button class="btn primary small" disabled="@(B.IsClosed || drafts.Count == 0)" @onclick="() => PostAll(drafts, () => _ending = null)">記入する</button>
+        }
+    </section>
+
+    @* ② 減価償却 *@
+    <section class="card step @(Done("減価償却") ? "done" : "")">
+        <div class="card-head"><span class="step-no">2</span><h3>減価償却（間接法）</h3>@StepBadge(Done("減価償却"))</div>
+        <p class="small muted">建物・備品などは、使える年数（耐用年数）にわたって少しずつ費用にします。減価償却費（費用）を計上し、減価償却累計額で資産の価値を差し引きます。</p>
+        @{ var assets = FixedAssets().ToList(); }
+        @if (assets.Count == 0)
+        {
+            <p class="muted small">減価償却する固定資産（残高のある備品・建物など）はありません。</p>
+        }
+        else
+        {
+            <p class="small accent" style="margin-bottom:4px">償却する資産の行を選ぶと、計算します。</p>
+            <div class="table-wrap">
+                <table class="table compact">
+                    <thead><tr><th>資産</th><th class="num">取得原価</th><th class="num">減価償却累計額</th><th class="num">帳簿価額</th><th class="num">今期の償却</th></tr></thead>
+                    <tbody>
+                        @foreach (var (asset, cost, acc, done) in assets)
+                        {
+                            var a = asset;
+                            <tr class="clickable @(_dep.Asset == a.Code ? "sub" : "")" @onclick="() => PickAsset(a.Code, cost)"><td>@a.Name</td><td class="num">@Money.Num(cost)</td><td class="num">@Money.Num(acc)</td><td class="num">@Money.Num(cost - acc)</td><td class="num">@(done > 0 ? Money.Num(done) : "—")</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            @if (_dep.Asset is not null)
+            {
+                <div class="field-row" style="margin-top:10px">
+                    <label class="field"><span>方法</span>
+                        <select class="input" @bind="_dep.Method">
+                            <option value="@DepMode.Book">定額法（簿記: 残存価額あり）</option>
+                            <option value="@DepMode.TaxStraight">定額法（税法: 償却率）</option>
+                            <option value="@DepMode.Declining" disabled="@(!Depreciation.SupportsDeclining(_dep.Life))">200% 定率法</option>
+                        </select>
+                    </label>
+                    <label class="field"><span>償却する金額（取得原価）</span><div class="input-unit"><input class="input num" value="@Money.Num(_dep.Cost)" @onchange="ev => _dep.Cost = Money.Parse(ev.Value?.ToString()) ?? 0" /><em>円</em></div></label>
+                    <label class="field"><span>耐用年数</span><div class="input-unit"><input class="input num" type="number" min="1" max="50" @bind="_dep.Life" /><em>年</em></div></label>
+                    @if (_dep.Method == DepMode.Book)
+                    {
+                        <label class="field"><span>残存価額</span><div class="input-unit"><input class="input num" value="@Money.Num(_dep.Residual)" @onchange="ev => _dep.Residual = Money.Parse(ev.Value?.ToString()) ?? 0" /><em>円</em></div></label>
+                    }
+                    else
+                    {
+                        <label class="field"><span>これまでの償却累計額</span><div class="input-unit"><input class="input num" value="@Money.Num(_dep.Accumulated)" @onchange="ev => _dep.Accumulated = Money.Parse(ev.Value?.ToString()) ?? 0" /><em>円</em></div></label>
+                    }
+                    <label class="field"><span>今期に使った月数</span><div class="input-unit"><input class="input num" type="number" min="1" max="12" @bind="_dep.Months" /><em>か月</em></div></label>
+                </div>
+                var (amount, error) = DepAmount();
+                @if (error is not null)
+                {
+                    <div class="notice neg" style="margin-top:8px"><Icon Name="alert" />@error</div>
+                }
+                else if (amount > 0)
+                {
+                    var draft = Adjustments.Depreciation(B, _dep.Asset, amount, DepNote());
+                    <p class="small" style="margin:10px 0 4px">計算: <span class="formula">@DepFormula(amount)</span></p>
+                    <DraftView Draft="draft" Book="B" />
+                    <button class="btn primary small" disabled="@B.IsClosed" @onclick="() => PostAll([draft], () => _dep = new())">記入する</button>
+                }
+            }
+        }
+    </section>
+
+    @* ③ 貸倒引当金 *@
+    <section class="card step @(Done("貸倒引当金") ? "done" : "")">
+        <div class="card-head"><span class="step-no">3</span><h3>貸倒引当金（差額補充法）</h3>@StepBadge(Done("貸倒引当金"))</div>
+        <p class="small muted">売掛金などのうち、回収できなくなりそうな分を見積もって、あらかじめ費用にしておきます。今の引当金との差額だけを繰り入れます。</p>
+        <div class="field-row narrow"><label class="field"><span>設定率（過去の貸倒れの割合）</span><div class="input-unit"><input class="input num" type="number" step="0.1" min="0" max="100" @bind="_allowanceRate" /><em>%</em></div></label></div>
+        @{ var al = Adjustments.Allowance(B, _allowanceRate); }
+        <p class="small" style="margin:8px 0">売上債権 <b class="num">@Money.Yen(al.Base)</b> × @_allowanceRate.ToString("0.##", CultureInfo.InvariantCulture)% ＝ 目標 <b class="num">@Money.Yen(al.Target)</b>、今の残高 <b class="num">@Money.Yen(al.Current)</b></p>
+        @if (al.Draft is { } ad)
+        {
+            <DraftView Draft="ad" Book="B" />
+            <button class="btn primary small" disabled="@B.IsClosed" @onclick="() => PostAll([ad], null)">記入する</button>
+        }
+        else { <p class="small muted">差額はありません。</p> }
+    </section>
+
+    @* ④ 経過勘定 *@
+    <section class="card step">
+        <div class="card-head"><span class="step-no">4</span><h3>経過勘定（費用・収益の見越し・繰延べ）</h3></div>
+        <p class="small muted">お金の出入りと、費用・収益の期間がずれている分を直します。次の期の分は繰り延べ、この期の分でまだ払っていない（受け取っていない）分は見越します。</p>
+        <div class="field-row">
+            <label class="field"><span>型</span>
+                <select class="input" @bind="_accrualKind">
+                    <option value="@AccrualKind.PrepaidExpense">費用の繰延べ（前払費用）</option>
+                    <option value="@AccrualKind.AccruedExpense">費用の見越し（未払費用）</option>
+                    <option value="@AccrualKind.UnearnedRevenue">収益の繰延べ（前受収益）</option>
+                    <option value="@AccrualKind.AccruedRevenue">収益の見越し（未収収益）</option>
+                </select>
+            </label>
+            <div class="field"><span>@(IsExpenseAccrual ? "費用" : "収益")の科目</span><AccountPicker Accounts="B.Accounts" Value="@_accrualAccount" ValueChanged="v => _accrualAccount = v" Filter="a => a.Category == (IsExpenseAccrual ? AccountCategory.Expense : AccountCategory.Revenue)" /></div>
+            <label class="field"><span>金額</span><div class="input-unit"><input class="input num" value="@(_accrualAmount is { } am ? Money.Num(am) : "")" @onchange="ev => _accrualAmount = Money.Parse(ev.Value?.ToString())" /><em>円</em></div></label>
+            <label class="field"><span>メモ（何か月分など）</span><input class="input" @bind="_accrualNote" maxlength="40" /></label>
+        </div>
+        @if (_accrualAccount is not null && _accrualAmount is > 0 && B.Accounts.Get(_accrualAccount).Category == (IsExpenseAccrual ? AccountCategory.Expense : AccountCategory.Revenue))
+        {
+            var d = Adjustments.Accrual(B, _accrualKind, _accrualAccount, _accrualAmount.Value, string.IsNullOrWhiteSpace(_accrualNote) ? null : _accrualNote.Trim());
+            <DraftView Draft="d" Book="B" />
+            <button class="btn primary small" disabled="@B.IsClosed" @onclick="() => PostAll([d], () => { _accrualAmount = null; _accrualNote = string.Empty; })">記入する</button>
+        }
+        @{ var accruals = B.Entries.Where(e => e.Kind == EntryKind.Adjusting && !B.IsReversed(e.No) && (e.Description.Contains("繰り延べ") || e.Description.Contains("見越"))).ToList(); }
+        @if (accruals.Count > 0)
+        {
+            <p class="small muted" style="margin-top:10px">記入済み: @string.Join("、", accruals.Select(e => e.Description))</p>
+        }
+    </section>
+
+    @* ⑤ 現金過不足・消費税 *@
+    <section class="card step">
+        <div class="card-head"><span class="step-no">5</span><h3>現金過不足と消費税の整理</h3></div>
+        @{ var cash = Adjustments.CashOverShort(B); var tax = Adjustments.ConsumptionTax(B); }
+        <div class="grid two">
+            <div>
+                <h4 class="small">現金過不足</h4>
+                @if (cash is not null) { <DraftView Draft="cash" Book="B" /><button class="btn primary small" disabled="@B.IsClosed" @onclick="() => PostAll([cash], null)">記入する</button> }
+                else { <p class="small muted">原因の分からない過不足は残っていません。</p> }
+            </div>
+            <div>
+                <h4 class="small">消費税（税抜方式）</h4>
+                @if (tax is not null) { <DraftView Draft="tax" Book="B" /><button class="btn primary small" disabled="@B.IsClosed" @onclick="() => PostAll([tax], null)">記入する</button> }
+                else { <p class="small muted">仮払消費税・仮受消費税の残高はありません。</p> }
+            </div>
+        </div>
+    </section>
+
+    @* ⑥ 法人税等 *@
+    <section class="card step @(Done("法人税等の計上") ? "done" : "")">
+        <div class="card-head"><span class="step-no">6</span><h3>法人税等</h3>@StepBadge(Done("法人税等の計上"))</div>
+        <p class="small muted">ほかの決算整理をすべて記入してから、税引前当期純利益に税率をかけて計上します（中間納付した分は差し引きます）。実際の税額は所得から計算するので、ここでは簡単な見積もりです。</p>
+        <div class="field-row narrow"><label class="field"><span>税率（法人税・住民税・事業税の合計の目安）</span><div class="input-unit"><input class="input num" type="number" step="0.1" min="0" max="100" @bind="_taxRate" /><em>%</em></div></label></div>
+        @{ var it = Adjustments.IncomeTax(B, _taxRate); }
+        <p class="small" style="margin:8px 0">税引前当期純利益 <b class="num">@Money.Yen(it.IncomeBeforeTaxes)</b></p>
+        @if (it.Draft is { } itd) { <DraftView Draft="itd" Book="B" /><button class="btn primary small" disabled="@B.IsClosed" @onclick="() => PostAll([itd], null)">記入する</button> }
+        else if (it.Tax > 0) { <p class="small muted">計上済みです（@Money.Yen(it.Tax)）。</p> }
+        else { <p class="small muted">利益が出ていないので、計上しません。</p> }
+    </section>
+
+    @* ⑦ 決算振替 *@
+    <section class="card step @(B.IsClosed ? "done" : "")">
+        <div class="card-head"><span class="step-no">7</span><h3>決算振替（帳簿の締め切り）</h3>@StepBadge(B.IsClosed)</div>
+        <p class="small muted">収益と費用の勘定を「損益」勘定に集め、その差（当期純利益）を繰越利益剰余金に振り替えます。振替のあとは、仕訳を足せなくなります。</p>
+        @if (!B.IsClosed)
+        {
+            var closing = YearEnd.ClosingEntries(B);
+            @foreach (var d in closing) { <DraftView Draft="d" Book="B" /> }
+            <button class="btn primary" @onclick="Close" disabled="@(closing.Count == 0)"><Icon Name="lock" />決算振替を記入する</button>
+        }
+    </section>
+</div>
+
+@if (_confirmCarry)
+{
+    <Modal Title="次の期へ繰り越す" OnClose="() => _confirmCarry = false">
+        <ChildContent>
+            <p>@B.Period.Next().Label の新しい帳簿を作ります。資産・負債・純資産の残高を「前期繰越」として入れ、経過勘定は期首に再振替します。</p>
+            <label class="check"><input type="checkbox" @bind="_reverseAccruals" /> 経過勘定の再振替仕訳を入れる</label>
+            <div class="notice warn" style="margin-top:12px"><Icon Name="alert" /><div>今の帳簿は、ファイルとして保存（ダウンロード）してから切りかえます。あとで見返すときは、そのファイルを開いてください。</div></div>
+        </ChildContent>
+        <Footer>
+            <button class="btn" @onclick="() => _confirmCarry = false">やめる</button>
+            <button class="btn primary" @onclick="CarryForward">保存して繰り越す</button>
+        </Footer>
+    </Modal>
+}
+@if (_confirmReopen)
+{
+    <Modal Title="決算振替を取り消す" OnClose="() => _confirmReopen = false">
+        <ChildContent>
+            <p>決算振替の仕訳を、取消仕訳で打ち消します。決算整理を直したあと、もう一度振替をしてください。</p>
+            <label class="field"><span>理由</span><input class="input" @bind="_reopenReason" @bind:event="oninput" placeholder="例: 減価償却のもれ" /></label>
+        </ChildContent>
+        <Footer>
+            <button class="btn" @onclick="() => _confirmReopen = false">やめる</button>
+            <button class="btn primary" disabled="@string.IsNullOrWhiteSpace(_reopenReason)" @onclick="Reopen">取り消す</button>
+        </Footer>
+    </Modal>
+}
+
+@code {
+    private enum DepMode { Book, TaxStraight, Declining }
+    private sealed class DepInput
+    {
+        public string? Asset { get; set; }
+        public DepMode Method { get; set; } = DepMode.Book;
+        public long Cost { get; set; }
+        public long Residual { get; set; }
+        public long Accumulated { get; set; }
+        public int Life { get; set; } = 5;
+        public int Months { get; set; } = 12;
+    }
+
+    private long? _ending;
+    private DepInput _dep = new();
+    private decimal _allowanceRate = 2m;
+    private AccrualKind _accrualKind = AccrualKind.PrepaidExpense;
+    private string? _accrualAccount;
+    private long? _accrualAmount;
+    private string _accrualNote = "";
+    private decimal _taxRate = 30m;
+    private bool _confirmCarry, _confirmReopen, _reverseAccruals = true;
+    private string _reopenReason = "";
+
+    private string InventoryName => Name(WellKnown.Inventory);
+    private string PurchaseName => Name(WellKnown.Purchases);
+    private bool IsExpenseAccrual => _accrualKind is AccrualKind.PrepaidExpense or AccrualKind.AccruedExpense;
+
+    private bool Done(string keyword) => B.Entries.Any(e => e.Kind == EntryKind.Adjusting && !B.IsReversed(e.No) && e.Description.Contains(keyword, StringComparison.Ordinal));
+
+    private static RenderFragment StepBadge(bool done) => done
+        ? (builder => { builder.OpenElement(0, "span"); builder.AddAttribute(1, "class", "badge pos"); builder.AddContent(2, "記入済み"); builder.CloseElement(); })
+        : (builder => { });
+
+    /// <summary>減価償却する資産: 減価償却累計額の科目があり、残高のある資産</summary>
+    private IEnumerable<(Account Asset, long Cost, long Accumulated, long ThisYear)> FixedAssets()
+    {
+        var before = Balances.Collect(B, Stage.BeforeAdjustment);
+        var adjust = Balances.AdjustmentsOnly(B);
+        foreach (var contra in B.Accounts.Where(a => a.IsContra && a.ContraOf is not null))
+        {
+            var asset = B.Accounts.Get(contra.ContraOf!);
+            long cost = before.GetValueOrDefault(asset.Code).BalanceFor(asset);
+            if (cost <= 0) continue;
+            long acc = before.GetValueOrDefault(contra.Code).BalanceFor(contra);
+            long thisYear = adjust.GetValueOrDefault(contra.Code).BalanceFor(contra);
+            yield return (asset, cost, acc, thisYear);
+        }
+    }
+
+    private void PickAsset(string code, long cost)
+    {
+        var acc = FixedAssets().First(a => a.Asset.Code == code).Accumulated;
+        _dep = new DepInput
+        {
+            Asset = code,
+            Cost = cost,
+            Accumulated = acc,
+            Life = code == WellKnown.Building ? 22 : code == WellKnown.MedicalEquipment ? 6 : code == WellKnown.Vehicle ? 6 : 5,
+            Method = code == WellKnown.MedicalEquipment ? DepMode.Declining : DepMode.Book,
+        };
+    }
+
+    private (long Amount, string? Error) DepAmount()
+    {
+        try
+        {
+            return _dep.Method switch
+            {
+                DepMode.Declining => (Depreciation.DecliningBalance(_dep.Cost, _dep.Accumulated, _dep.Life, _dep.Months), null),
+                DepMode.TaxStraight => (Depreciation.StraightLineTax(_dep.Cost, _dep.Accumulated, _dep.Life, _dep.Months), null),
+                _ => (Depreciation.StraightLine(_dep.Cost, _dep.Residual, _dep.Life, _dep.Months), null),
+            };
+        }
+        catch (ArgumentOutOfRangeException ex)
+        {
+            return (0, ex.Message.Split(" (Parameter")[0]);
+        }
+    }
+
+    private string DepNote() => _dep.Method switch
+    {
+        DepMode.Declining => $"200%定率法 {_dep.Life}年",
+        DepMode.TaxStraight => $"定額法 {_dep.Life}年",
+        _ => $"定額法 {_dep.Life}年",
+    } + (_dep.Months < 12 ? $"・{_dep.Months}か月分" : "");
+
+    private string DepFormula(long amount) => _dep.Method switch
+    {
+        DepMode.Declining => $"(取得原価 {Money.Num(_dep.Cost)} − 累計額 {Money.Num(_dep.Accumulated)}) × 償却率 {Depreciation.Table200[_dep.Life].Rate:0.000}{MonthsText} ＝ {Money.Num(amount)} 円（償却保証額を下回る年からは改定償却率）",
+        DepMode.TaxStraight => $"{Money.Num(_dep.Cost)} × 償却率 {Depreciation.StraightLineRate(_dep.Life):0.000}{MonthsText} ＝ {Money.Num(amount)} 円",
+        _ => $"({Money.Num(_dep.Cost)} − {Money.Num(_dep.Residual)}) ÷ {_dep.Life} 年{MonthsText} ＝ {Money.Num(amount)} 円",
+    };
+
+    private string MonthsText => _dep.Months < 12 ? $" × {_dep.Months}/12" : "";
+
+    private async Task PostAll(IReadOnlyList<EntryDraft> drafts, Action? after)
+    {
+        foreach (var d in drafts)
+        {
+            var v = B.Validate(d);
+            if (!v.IsValid) { S.ShowToast(string.Join(" ", v.Errors), true); return; }
+        }
+        var posted = drafts.Select(B.Post).ToList();
+        after?.Invoke();
+        await S.CommitAsync();
+        S.ShowToast($"決算整理の仕訳を記入しました（No.{string.Join("・", posted.Select(p => p.No))}）。");
+    }
+
+    private async Task Close()
+    {
+        try
+        {
+            var posted = YearEnd.Close(B);
+            await S.CommitAsync();
+            S.ShowToast($"決算振替を記入しました（{posted.Count} 件）。");
+        }
+        catch (InvalidOperationException ex) { S.ShowToast(ex.Message, true); }
+    }
+
+    private async Task Reopen()
+    {
+        try
+        {
+            YearEnd.Reopen(B, _reopenReason);
+            _confirmReopen = false;
+            await S.CommitAsync();
+            S.ShowToast("決算振替を取り消しました。");
+        }
+        catch (InvalidOperationException ex) { S.ShowToast(ex.Message, true); }
+    }
+
+    private async Task CarryForward()
+    {
+        try
+        {
+            await Io.DownloadTextAsync($"{S.FileBaseName}_帳簿.json", "application/json", BookFile.Save(B));
+            var next = YearEnd.CarryForward(B, _reverseAccruals);
+            _confirmCarry = false;
+            await S.ReplaceAsync(next);
+            S.ShowToast($"{next.Period.Label} の帳簿を始めました。前の期の帳簿はファイルに保存しました。");
+        }
+        catch (InvalidOperationException ex) { S.ShowToast(ex.Message, true); }
+    }
+}

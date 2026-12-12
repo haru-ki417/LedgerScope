@@ -1,0 +1,263 @@
+@implements IDisposable
+@inject BookState S
+@inject BrowserIo Io
+
+<div class="shell">
+    <header class="topbar">
+        <a class="brand" href="" @onclick="() => S.Go(Page.Home)" @onclick:preventDefault="true">
+            <Logo Class="logo" />
+            <span>
+                <span class="brand-name">LedgerScope</span>
+                <span class="brand-sub hide-sm"><br />複式簿記の会計システム</span>
+            </span>
+        </a>
+        <div class="context">
+            <div class="context-title">@S.Book.CompanyName</div>
+            <div class="context-sub">@S.Book.Period.Label ・ @S.Book.Industry.Label() @(S.Book.IsClosed ? "・決算済み" : "")</div>
+        </div>
+        <div class="top-actions">
+            <div class="menu-host">
+                <button class="btn" @onclick="() => Toggle(Menu.Samples)" aria-haspopup="true" aria-expanded="@(_menu == Menu.Samples)"><Icon Name="sample" /><span class="hide-sm">見本</span><Icon Name="chevron" Small="true" /></button>
+                @if (_menu == Menu.Samples)
+                {
+                    <div class="menu" @onclick:stopPropagation="true">
+                        @foreach (var s in SampleBooks.List)
+                        {
+                            <button class="menu-item" @onclick="() => OpenSample(s.Id)">@s.Title<small>@s.Description</small></button>
+                        }
+                    </div>
+                }
+            </div>
+            <div class="menu-host">
+                <button class="btn" @onclick="() => Toggle(Menu.File)" aria-haspopup="true" aria-expanded="@(_menu == Menu.File)"><Icon Name="save" /><span class="hide-sm">ファイル</span><Icon Name="chevron" Small="true" /></button>
+                @if (_menu == Menu.File)
+                {
+                    <div class="menu" @onclick:stopPropagation="true">
+                        <button class="menu-item" @onclick="NewBook"><b>新しい帳簿</b><small>会社名・業種・会計期間を決めて始める</small></button>
+                        <label class="menu-item" for="open-book" @onclick="CloseMenu">帳簿を開く…<small>保存した帳簿のファイル（.json）</small></label>
+                        <button class="menu-item" @onclick="SaveBook">帳簿を保存<small>ファイルに書き出す（Ctrl+S）。ほかの端末でも開けます</small></button>
+                        <hr />
+                        <button class="menu-item" @onclick="SaveJournalCsv">仕訳帳（CSV）<small>Excel で開けます</small></button>
+                        <button class="menu-item" @onclick="SaveFinancials">財務データ（JSON）<small>HospitalScope で経営分析に使えます</small></button>
+                        <button class="menu-item" @onclick="OpenReport">財務諸表のレポート<small>印刷して PDF にもできます</small></button>
+                        <hr />
+                        <label class="menu-item" for="import-journal" @onclick="CloseMenu">仕訳を取り込む…<small>CapexScope などで作った仕訳（scope.journal）</small></label>
+                    </div>
+                }
+            </div>
+            <button class="icon-btn" @onclick="() => _dialog = Dialog.About" title="このアプリについて" aria-label="このアプリについて"><Icon Name="info" /></button>
+        </div>
+    </header>
+
+    <InputFile id="open-book" class="hidden-input" OnChange="OnOpenBook" accept=".json,application/json" />
+    <InputFile id="import-journal" class="hidden-input" OnChange="OnImportJournal" accept=".json,application/json" />
+
+    <nav class="sidenav" aria-label="目次">
+        @foreach (var g in Nav.Groups)
+        {
+            <div class="nav-group">@g.Title</div>
+            @foreach (var item in g.Items)
+            {
+                <button class="nav-item @(S.Page == item.Page ? "on" : "")" @onclick="() => Go(item.Page)" aria-current="@(S.Page == item.Page ? "page" : null)">
+                    <Icon Name="@item.Icon" />@item.Label
+                    @if (item.Page == Page.Journal) { <span class="nav-badge">@S.Book.Entries.Count</span> }
+                    @if (item.Page == Page.Audit) { <span class="nav-badge @(S.Chain.IsIntact ? "pos" : "neg")">@(S.Chain.IsIntact ? "✓" : "!")</span> }
+                </button>
+            }
+        }
+    </nav>
+
+    <main class="main">
+        <div class="main-inner">
+            @if (S.SampleTitle is not null)
+            {
+                <div class="notice no-print" style="margin-bottom:16px">
+                    <Icon Name="sample" />
+                    <div style="flex:1">見本「@S.SampleTitle」を開いています（会社・取引は架空です）。自由に記入して試せますが、読み込み直すと元に戻ります。</div>
+                    <button class="btn small" @onclick="Adopt">この帳簿を使い続ける</button>
+                    <button class="btn small primary" @onclick="NewBook">自分の帳簿を作る</button>
+                </div>
+            }
+            @switch (S.Page)
+            {
+                case Page.Entry: <EntryPage />; break;
+                case Page.Journal: <JournalPage />; break;
+                case Page.Ledger: <LedgerPage />; break;
+                case Page.Trial: <TrialBalancePage />; break;
+                case Page.Worksheet: <WorksheetPage />; break;
+                case Page.Closing: <ClosingPage />; break;
+                case Page.Statements: <StatementsPage />; break;
+                case Page.Bank: <BankPage />; break;
+                case Page.Audit: <AuditPage />; break;
+                case Page.Accounts: <AccountsPage />; break;
+                case Page.Settings: <SettingsPage OnNewBook="NewBook" />; break;
+                default: <HomePage />; break;
+            }
+        </div>
+    </main>
+
+    <nav class="bottomnav" aria-label="切りかえ">
+        @foreach (var (p, icon, label) in Nav.Bottom)
+        {
+            <button class="@(S.Page == p ? "on" : "")" @onclick="() => Go(p)"><Icon Name="@icon" />@label</button>
+        }
+        <button class="@(Nav.Bottom.Any(b => b.Page == S.Page) ? "" : "on")" @onclick="() => _dialog = Dialog.MoreNav"><Icon Name="menu" />その他</button>
+    </nav>
+
+    @if (_menu != Menu.None)
+    {
+        <div class="menu-backdrop" @onclick="CloseMenu"></div>
+    }
+
+    @switch (_dialog)
+    {
+        case Dialog.NewBook: <NewBookDialog OnClose="CloseDialog" />; break;
+        case Dialog.About: <AboutDialog OnClose="CloseDialog" />; break;
+        case Dialog.Import: <ImportJournalDialog Json="@_importJson" OnClose="CloseDialog" />; break;
+        case Dialog.MoreNav:
+            <Modal Title="目次" OnClose="CloseDialog">
+                @foreach (var g in Nav.Groups)
+                {
+                    <div class="nav-group">@g.Title</div>
+                    @foreach (var item in g.Items)
+                    {
+                        <button class="nav-item @(S.Page == item.Page ? "on" : "")" @onclick="async () => { await Go(item.Page); CloseDialog(); }"><Icon Name="@item.Icon" />@item.Label</button>
+                    }
+                }
+            </Modal>
+            break;
+    }
+
+    @if (S.Toast is not null)
+    {
+        <div class="toast @(S.ToastIsError ? "error" : "")" role="status">@S.Toast <button class="link-btn" @onclick="S.CloseToast">閉じる</button></div>
+    }
+</div>
+
+@code {
+    private enum Menu { None, Samples, File }
+    private enum Dialog { None, NewBook, About, Import, MoreNav }
+
+    private Menu _menu;
+    private Dialog _dialog;
+    private string _importJson = "";
+    private DotNetObjectReference<App>? _self;
+
+    protected override async Task OnInitializedAsync()
+    {
+        S.Changed += OnChanged;
+        await S.RestoreAsync();
+        S.Form.Reset(S.Book);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        _self = DotNetObjectReference.Create(this);
+        await Io.ListenKeysAsync(_self);
+    }
+
+    private void OnChanged() => InvokeAsync(StateHasChanged);
+
+    private void Toggle(Menu m) => _menu = _menu == m ? Menu.None : m;
+    private void CloseMenu() => _menu = Menu.None;
+    private void CloseDialog() => _dialog = Dialog.None;
+
+    private async Task Go(Page p)
+    {
+        S.Go(p);
+        await Io.ScrollTopAsync();
+    }
+
+    private void OpenSample(string id)
+    {
+        _menu = Menu.None;
+        S.OpenSample(id);
+    }
+
+    private void NewBook()
+    {
+        _menu = Menu.None;
+        _dialog = Dialog.NewBook;
+    }
+
+    private async Task Adopt() => await S.AdoptSampleAsync();
+
+    [JSInvokable]
+    public async Task OnKey(string key)
+    {
+        switch (key)
+        {
+            case "save": await SaveBook(); break;
+            case "open": await Io.ClickAsync("open-book"); break;
+            case "escape": _menu = Menu.None; break;
+            case "submit": EntryCommands.Submit?.Invoke(); break;
+        }
+        StateHasChanged();
+    }
+
+    // ---------------------------------------------------------------- ファイル
+
+    private async Task OnOpenBook(InputFileChangeEventArgs e)
+    {
+        _menu = Menu.None;
+        try
+        {
+            var bytes = await BrowserIo.ReadFileAsync(e.File, BookFile.MaxBytes);
+            await S.LoadFileAsync(await Io.DecodeTextAsync(bytes));
+            if (S.Chain.IsIntact) S.ShowToast($"「{S.Book.CompanyName}」の帳簿を開きました（仕訳 {S.Book.Entries.Count} 件）。");
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or JSException)
+        {
+            S.ShowToast(ex.Message, true);
+        }
+    }
+
+    private async Task OnImportJournal(InputFileChangeEventArgs e)
+    {
+        _menu = Menu.None;
+        try
+        {
+            var bytes = await BrowserIo.ReadFileAsync(e.File, 5 * 1024 * 1024);
+            _importJson = await Io.DecodeTextAsync(bytes);
+            _dialog = Dialog.Import;
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or JSException)
+        {
+            S.ShowToast(ex.Message, true);
+        }
+    }
+
+    private async Task SaveBook()
+    {
+        _menu = Menu.None;
+        await Io.DownloadTextAsync($"{S.FileBaseName}_帳簿.json", "application/json", BookFile.Save(S.Book));
+        S.ShowToast("帳簿をファイルに保存しました。");
+    }
+
+    private async Task SaveJournalCsv()
+    {
+        _menu = Menu.None;
+        await Io.DownloadAsync($"{S.FileBaseName}_仕訳帳.csv", "text/csv", Exchange.JournalCsv(S.Book));
+    }
+
+    private async Task SaveFinancials()
+    {
+        _menu = Menu.None;
+        await Io.DownloadTextAsync($"{S.FileBaseName}_財務データ.json", "application/json", Exchange.ExportFinancials(S.Book));
+        S.ShowToast("財務データを書き出しました。HospitalScope の「データを読み込む」で開けます。");
+    }
+
+    private async Task OpenReport()
+    {
+        _menu = Menu.None;
+        var html = Reports.FinancialStatements(S.Book);
+        if (!await Io.OpenHtmlAsync(html)) await Io.DownloadTextAsync($"{S.FileBaseName}_財務諸表.html", "text/html", html);
+    }
+
+    public void Dispose()
+    {
+        S.Changed -= OnChanged;
+        _self?.Dispose();
+    }
+}

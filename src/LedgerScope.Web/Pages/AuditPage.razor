@@ -1,0 +1,120 @@
+@inherits StateComponent
+
+<div class="page-head">
+    <div>
+        <h1>監査（改ざんの検知）</h1>
+        <p class="lead">仕訳は、1 つ前の仕訳の指紋（SHA-256）を含めて自分の指紋を作り、鎖のようにつないでいます。どこか 1 つでも書きかえると、そこから先の指紋が合わなくなります。</p>
+    </div>
+    <div class="actions">
+        <button class="btn primary" @onclick="Verify"><Icon Name="shield" />もう一度確かめる</button>
+    </div>
+</div>
+
+<div class="notice @(S.Chain.IsIntact ? "pos" : "neg")" style="margin-bottom:16px">
+    <Icon Name="@(S.Chain.IsIntact ? "check" : "alert")" />
+    <div><b>@(S.Chain.IsIntact ? "書きかえられていません" : "書きかえを見つけました")</b><br />@S.Chain.Message @(_checkedAt is { } t ? $"（{t:HH:mm:ss} に確認）" : "")</div>
+</div>
+
+<div class="grid side">
+    <div class="card">
+        <div class="card-head"><h2>指紋の鎖（最後の 6 件）</h2></div>
+        @if (B.Entries.Count == 0)
+        {
+            <p class="muted">仕訳はまだありません。</p>
+        }
+        <div class="chain">
+            @foreach (var e in B.Entries.TakeLast(6))
+            {
+                bool broken = S.Chain.BrokenAt is { } b && e.No >= b;
+                <div class="chain-block @(broken ? "broken" : "")">
+                    <div class="chain-head"><span class="num">No.@e.No</span><span class="num faint">@e.Date.ToString("M/d", CultureInfo.InvariantCulture)</span></div>
+                    <div class="chain-desc">@e.Description</div>
+                    <div class="chain-hash"><span class="faint">前</span> <code>@e.PrevHash[..10]…</code></div>
+                    <div class="chain-hash"><span class="faint">自分</span> <code class="accent">@e.Hash[..10]…</code></div>
+                </div>
+            }
+        </div>
+        <details class="explain" style="margin-top:14px">
+            <summary>しくみ</summary>
+            <p>仕訳の中身（番号・日付・種類・摘要・科目・金額・記入日時）を決まった順に並べた文字に、1 つ前の仕訳の指紋を足して、SHA-256 という計算にかけます。出てきた 64 けたの数が、その仕訳の指紋です。</p>
+            <p class="formula">指紋(n) = SHA-256( 指紋(n−1) ＋ 仕訳 n の中身 )</p>
+            <p>中身が 1 円でも変われば、指紋はまったく別の数になります。そして次の仕訳の「前の指紋」と合わなくなるので、鎖の切れ目から書きかえた場所が分かります。仕訳を抜き取ったり、順番を入れかえたりしても見つかります。</p>
+            <p>ブロックチェーンや、Git のコミットと同じ考え方です。ただし、帳簿をまるごと作り直されると防げないので、実務では保存したファイルの最後の指紋を別の場所に控えておきます（財務諸表のレポートの最後に印刷されます）。</p>
+        </details>
+    </div>
+
+    <div class="stack">
+        <div class="card">
+            <div class="card-head"><h3>試しに書きかえてみる</h3></div>
+            <p class="small muted">この帳簿のコピーを作り、選んだ仕訳の金額を 1 円だけ変えて、鎖を確かめます（今の帳簿は変わりません）。</p>
+            <div class="row">
+                <label class="field" style="width:120px"><span>仕訳番号</span><input class="input num" type="number" min="1" max="@B.Entries.Count" @bind="_tamperNo" /></label>
+                <button class="btn" style="align-self:flex-end" @onclick="Tamper" disabled="@(B.Entries.Count == 0)">書きかえて確かめる</button>
+            </div>
+            @if (_tamperResult is { } tr)
+            {
+                <div class="notice @(tr.IsIntact ? "pos" : "neg")" style="margin-top:10px"><Icon Name="@(tr.IsIntact ? "check" : "alert")" /><div>@tr.Message</div></div>
+            }
+        </div>
+
+        <div class="card">
+            <div class="card-head"><h3>訂正の記録</h3><span class="badge">@Reversals.Count 件</span></div>
+            @if (Reversals.Count == 0)
+            {
+                <p class="small muted">取り消した仕訳はありません。</p>
+            }
+            @foreach (var r in Reversals)
+            {
+                <div class="audit-row">
+                    <div><b class="num">No.@r.ReversesNo → No.@r.No</b> <span class="small muted">@r.Date.ToString("yyyy/MM/dd", CultureInfo.InvariantCulture)</span></div>
+                    <div class="small">@r.Description</div>
+                    <div class="small muted">理由: @r.Reason</div>
+                </div>
+            }
+        </div>
+
+        <div class="card">
+            <div class="card-head"><h3>仕訳の出どころ</h3></div>
+            <table class="table compact">
+                @foreach (var g in B.Entries.GroupBy(e => e.Source ?? "手入力").OrderByDescending(g => g.Count()))
+                {
+                    <tr><td>@g.Key</td><td class="num">@g.Count() 件</td></tr>
+                }
+            </table>
+            <p class="small muted" style="margin-top:8px">@(B.LockedThrough is { } lk ? $"{lk:yyyy/MM/dd} まで締めてあります。" : "締めはまだ行っていません（「帳簿の設定」）。")</p>
+            <p class="small" style="margin-top:4px;word-break:break-all">最後の指紋: <code>@B.LastHash</code></p>
+        </div>
+    </div>
+</div>
+
+@code {
+    private DateTime? _checkedAt;
+    private int _tamperNo = 1;
+    private ChainCheck? _tamperResult;
+
+    private List<JournalEntry> Reversals => [.. B.Entries.Where(e => e.Kind == EntryKind.Reversal).Reverse()];
+
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        _tamperNo = Math.Max(1, B.Entries.Count / 2);
+    }
+
+    private async Task Verify()
+    {
+        await S.CommitAsync();
+        _checkedAt = DateTime.Now;
+    }
+
+    private void Tamper()
+    {
+        if (_tamperNo < 1 || _tamperNo > B.Entries.Count) return;
+        var copy = B.Entries.Select(e => e).ToList();
+        var target = copy[_tamperNo - 1];
+        var lines = target.Lines.Select((l, i) => i == 0 || i == target.Lines.Count - 1 ? l with { Amount = l.Amount + 1 } : l).ToList();
+        // 貸借は合ったまま（借方と貸方の両方に 1 円足す）にして、試算表では見つからない書きかえにする
+        if (lines.Count(l => l.Side == Side.Debit) == 0 || lines.Count(l => l.Side == Side.Credit) == 0) return;
+        copy[_tamperNo - 1] = target with { Lines = lines };
+        _tamperResult = HashChain.Verify(copy);
+    }
+}

@@ -1,0 +1,113 @@
+@inherits StateComponent
+
+@{
+    bool clinic = B.Industry == AccountPresets.Kind.Clinic;
+    var months = B.Period.Months().ToList();
+    var pl = IncomeStatement.Build(B);
+    long cash = WellKnown.CashAndDeposits.Where(c => B.Accounts.Contains(c)).Sum(c => Balances.Of(B, c, Stage.All));
+    var monthly = Monthly(months);
+    var tb = TrialBalance.Build(B, Stage.All);
+}
+
+<div class="page-head">
+    <div>
+        <h1>@B.CompanyName</h1>
+        <p class="lead">@B.Period.Label ・ @B.Industry.Label()</p>
+    </div>
+    <div class="actions">
+        <button class="btn primary" @onclick="() => S.Go(Page.Entry)"><Icon Name="plus" />仕訳を入力</button>
+    </div>
+</div>
+
+<div class="grid four" style="margin-bottom:16px">
+    <div class="card kpi"><div class="kpi-label"><Icon Name="coins" Small="true" />現金・預金</div><div class="kpi-value">@Money.Compact(cash)</div><div class="kpi-sub">いま手元と口座にあるお金</div></div>
+    <div class="card kpi"><div class="kpi-label"><Icon Name="chart" Small="true" />@(clinic ? "医業収益" : "売上高")</div><div class="kpi-value">@Money.Compact(pl.Sales.Total)</div><div class="kpi-sub">この期の合計</div></div>
+    <div class="card kpi"><div class="kpi-label"><Icon Name="line" Small="true" />当期純利益@(B.Entries.Any(e => e.Kind == EntryKind.Adjusting) ? "" : "（決算前）")</div><div class="kpi-value @(pl.NetIncome < 0 ? "neg" : "pos")">@Money.Compact(pl.NetIncome)</div><div class="kpi-sub">収益 − 費用</div></div>
+    <div class="card kpi">
+        <div class="kpi-label"><Icon Name="shield" Small="true" />帳簿の確かさ</div>
+        <div class="kpi-value" style="font-size:17px">
+            @if (S.Chain.IsIntact && tb.IsBalanced) { <span class="pos"><Icon Name="check" /> 問題なし</span> }
+            else { <span class="neg"><Icon Name="alert" /> 要確認</span> }
+        </div>
+        <div class="kpi-sub">仕訳 @B.Entries.Count 件 ・ 試算表 @(tb.IsBalanced ? "一致" : "不一致") ・ 指紋 @(S.Chain.IsIntact ? "一致" : "不一致")</div>
+    </div>
+</div>
+
+<div class="grid side">
+    <div class="card">
+        <div class="card-head"><h2>月ごとの収益と費用</h2><span class="muted small">決算整理を含む</span></div>
+        <BarChart Labels="@months.Select(m => $"{m.Month}月").ToList()"
+                  Series="@([new ChartSeries(clinic ? "医業収益" : "売上高", "var(--c1)", monthly.Select(m => (double)m.Revenue).ToList()), new ChartSeries("費用", "var(--c2)", monthly.Select(m => (double)m.Expense).ToList())])"
+                  Format="v => Money.Yen((long)v)" AriaLabel="月ごとの収益と費用" />
+        <div class="card-head" style="margin-top:18px"><h3>現金・預金の月末残高</h3></div>
+        <LineChart Labels="@months.Select(m => $"{m.Month}月").ToList()" Series="@([new ChartSeries("現金・預金", "var(--c3)", monthly.Select(m => (double)m.Cash).ToList())])" Height="170" Format="v => Money.Yen((long)v)" AriaLabel="現金・預金の月末残高" />
+    </div>
+
+    <div class="stack">
+        <div class="card">
+            <div class="card-head"><h3>決算までの進み具合</h3></div>
+            @foreach (var (label, done, page) in Progress())
+            {
+                var p = page;
+                <button class="check-row" @onclick="() => S.Go(p)">
+                    <span class="check-mark @(done ? "on" : "")">@if (done) { <Icon Name="check" Small="true" /> }</span>
+                    <span>@label</span>
+                    <Icon Name="chevron-right" Small="true" Class="faint" />
+                </button>
+            }
+        </div>
+        <div class="card">
+            <div class="card-head"><h3>最近の仕訳</h3><button class="link-btn small" @onclick="() => S.Go(Page.Journal)">すべて見る</button></div>
+            @if (B.Entries.Count == 0)
+            {
+                <p class="muted small">まだ仕訳はありません。「仕訳を入力」から始めましょう。</p>
+            }
+            @foreach (var e in B.Entries.Reverse().Take(6))
+            {
+                var entry = e;
+                <button class="recent" @onclick="() => { S.FocusEntry = entry.No; S.Go(Page.Journal); }">
+                    <span class="num faint small">@entry.Date.ToString("M/d", CultureInfo.InvariantCulture)</span>
+                    <span class="recent-desc">@entry.Description</span>
+                    <span class="num small">@Money.Num(entry.Total)</span>
+                </button>
+            }
+        </div>
+    </div>
+</div>
+
+<details class="explain" style="margin-top:16px">
+    <summary>このアプリでできること</summary>
+    <p>取引を<b>仕訳</b>として記入すると、<b>総勘定元帳</b>・<b>試算表</b>・<b>精算表</b>・<b>財務諸表</b>が自動でできます。決算では、売上原価・減価償却・貸倒引当金・経過勘定・消費税・法人税等の<b>決算整理仕訳</b>を計算して作り、<b>決算振替</b>で帳簿を締め切って、次の期へ繰り越します。</p>
+    <p>仕訳は記入したあと書きかえられず、1 つ前の仕訳の<b>指紋（SHA-256）</b>を含めて鎖のようにつなぐので、帳簿のファイルを書きかえるとすぐに分かります（「監査」）。データはこのブラウザーの中だけに保存し、どこにも送りません。</p>
+</details>
+
+@code {
+    private sealed record MonthRow(long Revenue, long Expense, long Cash);
+
+    private List<MonthRow> Monthly(List<DateOnly> months)
+    {
+        var rows = new List<MonthRow>();
+        foreach (var m in months)
+        {
+            var end = m.AddMonths(1).AddDays(-1);
+            var t = Balances.Collect(B, Stage.AfterAdjustment, m, end);
+            long rev = B.Accounts.Where(a => a.Category == AccountCategory.Revenue).Sum(a => t.GetValueOrDefault(a.Code).BalanceFor(a) * (a.IsContra ? -1 : 1));
+            long exp = B.Accounts.Where(a => a.Category == AccountCategory.Expense).Sum(a => t.GetValueOrDefault(a.Code).BalanceFor(a));
+            long cash = WellKnown.CashAndDeposits.Where(c => B.Accounts.Contains(c)).Sum(c => B.BalanceOf(c, end));
+            rows.Add(new MonthRow(rev, exp, cash));
+        }
+        return rows;
+    }
+
+    private IEnumerable<(string Label, bool Done, Page Page)> Progress()
+    {
+        bool Has(string k) => B.Entries.Any(e => e.Kind == EntryKind.Adjusting && !B.IsReversed(e.No) && e.Description.Contains(k, StringComparison.Ordinal));
+        yield return ("期中の取引を記入", B.Entries.Any(e => e.Kind == EntryKind.Normal), Page.Entry);
+        yield return ("試算表が一致", TrialBalance.Build(B, Stage.BeforeAdjustment).IsBalanced && B.Entries.Count > 0, Page.Trial);
+        yield return ("売上原価の計算", Has("期末の"), Page.Closing);
+        yield return ("減価償却", Has("減価償却"), Page.Closing);
+        yield return ("貸倒引当金", Has("貸倒引当金"), Page.Closing);
+        yield return ("法人税等", Has("法人税等の計上"), Page.Closing);
+        yield return ("決算振替", B.IsClosed, Page.Closing);
+    }
+}

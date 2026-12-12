@@ -1,0 +1,59 @@
+@inject BookState S
+
+<Modal Title="新しい帳簿" OnClose="OnClose">
+    <ChildContent>
+        <label class="field"><span>会社名（屋号）</span><input class="input" @bind="_company" maxlength="60" placeholder="例: はるき商店" /></label>
+        <div class="field-row" style="margin-top:12px">
+            <label class="field"><span>業種（はじめの科目表）</span>
+                <select class="input" @bind="_kind">
+                    @foreach (var k in Enum.GetValues<AccountPresets.Kind>()) { <option value="@k">@k.Label()</option> }
+                </select>
+            </label>
+            <label class="field"><span>消費税率</span>
+                <select class="input" @bind="_tax"><option value="10">10%</option><option value="8">8%</option><option value="0">分けない</option></select>
+            </label>
+        </div>
+        <div class="field-row" style="margin-top:12px">
+            <label class="field"><span>期首</span><input type="date" class="input" @bind="_start" /></label>
+            <label class="field"><span>期末</span><input type="date" class="input" @bind="_end" /></label>
+        </div>
+        <p class="small muted" style="margin-top:10px">前の期から続く会社なら、記入したあと「仕訳を入力」で、前期繰越の残高を開始仕訳として入れてください（資産を借方、負債・純資産を貸方）。</p>
+        @if (_error is not null) { <div class="notice neg"><Icon Name="alert" />@_error</div> }
+        @if (S.SampleTitle is null && S.Book.Entries.Count > 0)
+        {
+            <div class="notice warn" style="margin-top:10px"><Icon Name="alert" /><div>今の帳簿（@S.Book.CompanyName）は、ブラウザーの保存から置きかわります。必要なら先に「ファイル → 帳簿を保存」で書き出してください。</div></div>
+        }
+    </ChildContent>
+    <Footer>
+        <button class="btn" @onclick="OnClose">やめる</button>
+        <button class="btn primary" @onclick="Create" disabled="@string.IsNullOrWhiteSpace(_company)">作る</button>
+    </Footer>
+</Modal>
+
+@code {
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private string _company = "";
+    private AccountPresets.Kind _kind = AccountPresets.Kind.Commerce;
+    private int _tax = 10;
+    private DateOnly _start, _end;
+    private string? _error;
+
+    protected override void OnInitialized()
+    {
+        var today = DateTime.Today;
+        int y = today.Month >= 4 ? today.Year : today.Year - 1;
+        var p = FiscalPeriod.AprilYear(y);
+        _start = p.Start;
+        _end = p.End;
+    }
+
+    private async Task Create()
+    {
+        if (_end < _start) { _error = "期末が期首より前です。"; return; }
+        if (_end > _start.AddMonths(12).AddDays(-1)) { _error = "会計期間は 1 年以内にしてください。"; return; }
+        await S.NewBookAsync(_company, _kind, new FiscalPeriod(_start, _end), _tax);
+        S.ShowToast($"「{_company.Trim()}」の帳簿を作りました。");
+        await OnClose.InvokeAsync();
+    }
+}

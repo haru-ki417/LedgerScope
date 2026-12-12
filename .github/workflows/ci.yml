@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+
+      # 計算の部品のテスト（警告もエラーとして扱う）
+      - name: Test
+        run: dotnet test --project tests/LedgerScope.Tests --configuration Release
+
+      # ブラウザー版（Blazor WebAssembly）がビルドできるかを確かめる
+      - name: Build Web
+        run: dotnet build src/LedgerScope.Web --configuration Release

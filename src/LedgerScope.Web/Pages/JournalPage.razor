@@ -1,0 +1,134 @@
+@inherits StateComponent
+
+<div class="page-head">
+    <div>
+        <h1>仕訳帳</h1>
+        <p class="lead">記入した仕訳を、記入した順に並べています。仕訳は消せません。誤りは「取り消す」で、貸借を逆にした仕訳を足して打ち消します。</p>
+    </div>
+    <div class="actions">
+        <button class="btn" @onclick="ExportCsv"><Icon Name="download" />CSV</button>
+        <button class="btn primary" @onclick="() => S.Go(Page.Entry)"><Icon Name="plus" />仕訳を入力</button>
+    </div>
+</div>
+
+<div class="card tight no-print" style="margin-bottom:14px">
+    <div class="row">
+        <div class="input-unit" style="flex:1;min-width:180px">
+            <input class="input" placeholder="摘要・科目・金額で探す" @bind="_query" @bind:event="oninput" aria-label="探す" />
+        </div>
+        <select class="input" style="width:auto" @bind="_month" aria-label="月">
+            <option value="">すべての月</option>
+            @foreach (var m in B.Period.Months()) { <option value="@m.ToString("yyyy-MM", CultureInfo.InvariantCulture)">@m.ToString("yyyy年M月", CultureInfo.InvariantCulture)</option> }
+        </select>
+        <select class="input" style="width:auto" @bind="_kind" aria-label="種類">
+            <option value="">すべての種類</option>
+            @foreach (var k in Enum.GetValues<EntryKind>()) { <option value="@k">@k.Label()</option> }
+        </select>
+        <div class="segments">
+            <button class="seg @(_newestFirst ? "on" : "")" @onclick="() => _newestFirst = true">新しい順</button>
+            <button class="seg @(!_newestFirst ? "on" : "")" @onclick="() => _newestFirst = false">古い順</button>
+        </div>
+    </div>
+</div>
+
+@{
+    var list = Filtered().ToList();
+    var shown = list.Take(_limit).ToList();
+}
+<p class="small muted">@list.Count 件 @(list.Count != B.Entries.Count ? $"（全 {B.Entries.Count} 件のうち）" : "")</p>
+@if (list.Count == 0)
+{
+    <div class="card empty">当てはまる仕訳はありません。</div>
+}
+<div class="entry-list">
+    @foreach (var e in shown)
+    {
+        var entry = e;
+        bool reversed = B.IsReversed(entry.No);
+        <EntryView Entry="entry" Book="B" Reversed="reversed" Highlight="@(S.FocusEntry == entry.No)">
+            <Actions>
+                @if (!reversed && entry.Kind != EntryKind.Reversal)
+                {
+                    <button class="btn small ghost no-print" @onclick="() => AskReverse(entry)"><Icon Name="undo" Small="true" />取り消す</button>
+                }
+            </Actions>
+        </EntryView>
+    }
+</div>
+@if (list.Count > shown.Count)
+{
+    <div class="center" style="margin-top:12px"><button class="btn" @onclick="() => _limit += 100">さらに表示（残り @(list.Count - shown.Count) 件）</button></div>
+}
+
+@if (_reverse is { } target)
+{
+    <Modal Title="@($"仕訳 {target.No} を取り消す")" OnClose="() => _reverse = null">
+        <ChildContent>
+            <EntryView Entry="target" Book="B" />
+            <p class="small" style="margin-top:12px">貸借を逆にした「取消仕訳」を記入します。元の仕訳は残り、あとから何を直したかを追えます。</p>
+            <div class="field-row">
+                <label class="field"><span>取り消す日付</span><input type="date" class="input" @bind="_reverseDate" /></label>
+            </div>
+            <label class="field" style="margin-top:10px"><span>理由（必ず残します）</span><input class="input" @bind="_reason" @bind:event="oninput" placeholder="例: 金額の入力の誤り" maxlength="80" /></label>
+            @if (_error is not null) { <div class="notice neg" style="margin-top:10px"><Icon Name="alert" />@_error</div> }
+        </ChildContent>
+        <Footer>
+            <button class="btn" @onclick="() => _reverse = null">やめる</button>
+            <button class="btn primary" @onclick="DoReverse" disabled="@string.IsNullOrWhiteSpace(_reason)">取消仕訳を記入</button>
+        </Footer>
+    </Modal>
+}
+
+@code {
+    private string _query = "";
+    private string _month = "";
+    private string _kind = "";
+    private bool _newestFirst = true;
+    private int _limit = 100;
+    private JournalEntry? _reverse;
+    private DateOnly _reverseDate;
+    private string _reason = "";
+    private string? _error;
+
+    private IEnumerable<JournalEntry> Filtered()
+    {
+        IEnumerable<JournalEntry> q = B.Entries;
+        if (_month.Length == 7) q = q.Where(e => e.Date.ToString("yyyy-MM", CultureInfo.InvariantCulture) == _month);
+        if (Enum.TryParse<EntryKind>(_kind, out var k)) q = q.Where(e => e.Kind == k);
+        if (!string.IsNullOrWhiteSpace(_query))
+        {
+            var t = _query.Trim();
+            long? amount = Money.Parse(t);
+            q = q.Where(e => e.Description.Contains(t, StringComparison.OrdinalIgnoreCase)
+                || e.Lines.Any(l => Name(l.AccountCode).Contains(t, StringComparison.Ordinal) || (l.Memo?.Contains(t, StringComparison.Ordinal) ?? false) || (amount is { } a && l.Amount == a))
+                || e.No.ToString(CultureInfo.InvariantCulture) == t);
+        }
+        return _newestFirst ? q.Reverse() : q;
+    }
+
+    private void AskReverse(JournalEntry e)
+    {
+        _reverse = e;
+        _reason = "";
+        _error = null;
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        _reverseDate = B.Period.Contains(today) && today >= e.Date ? today : e.Date;
+    }
+
+    private async Task DoReverse()
+    {
+        try
+        {
+            var r = B.Reverse(_reverse!.No, _reverseDate, _reason);
+            await S.CommitAsync();
+            S.ShowToast($"仕訳 {_reverse.No} を取り消しました（取消仕訳 {r.No}）。");
+            _reverse = null;
+        }
+        catch (InvalidOperationException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task ExportCsv() => await Io.DownloadAsync($"{S.FileBaseName}_仕訳帳.csv", "text/csv", Exchange.JournalCsv(B));
+}

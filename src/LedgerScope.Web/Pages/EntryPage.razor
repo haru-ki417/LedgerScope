@@ -1,0 +1,301 @@
+@inherits StateComponent
+
+<div class="page-head">
+    <div>
+        <h1>仕訳を入力</h1>
+        <p class="lead">取引を借方（左）と貸方（右）に分けて記入します。左右の合計が一致したら記入できます。</p>
+    </div>
+</div>
+
+<div class="grid side">
+    <div class="card">
+        <div class="field-row" style="grid-template-columns: 170px 1fr">
+            <label class="field"><span>日付</span>
+                <input id="entry-date" type="date" class="input" value="@F.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)" @onchange="OnDate" min="@B.Period.Start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)" max="@B.Period.End.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)" />
+            </label>
+            <label class="field"><span>摘要（取引の説明）</span>
+                <input id="entry-desc" class="input" @bind="F.Description" @bind:event="oninput" maxlength="100" placeholder="例: 商品を掛けで仕入れた（ひかり紙工）" list="recent-desc" />
+                <datalist id="recent-desc">@foreach (var d in RecentDescriptions) { <option value="@d" /> }</datalist>
+            </label>
+        </div>
+
+        <div class="entry-sides">
+            @foreach (var side in new[] { Side.Debit, Side.Credit })
+            {
+                <div class="entry-side @(side == Side.Debit ? "dr" : "cr")">
+                    <div class="entry-side-head"><b>@side.Label()</b><span class="muted small">@(side == Side.Debit ? "資産・費用の増加／負債・純資産・収益の減少" : "負債・純資産・収益の増加／資産・費用の減少")</span></div>
+                    @foreach (var line in F.Lines.Where(l => l.Side == side))
+                    {
+                        var l = line;
+                        <div class="entry-line" @key="l.Id">
+                            <AccountPicker Accounts="B.Accounts" Value="@l.AccountCode" ValueChanged="v => SetAccount(l, v)" AriaLabel="@($"{side.Label()}の科目")" />
+                            <div class="input-unit">
+                                <input class="input num" inputmode="numeric" value="@AmountText(l)" @onchange="e => SetAmount(l, e)" placeholder="0" aria-label="@($"{side.Label()}の金額")" />
+                                <em>円</em>
+                            </div>
+                            <div class="entry-line-tools">
+                                @if (CanSplitTax(l))
+                                {
+                                    <button class="link-btn small" @onclick="() => SplitTax(l)" title="入れた金額を税込みとして、本体と消費税（@(B.TaxRatePercent)%）の 2 行に分ける">税を分ける</button>
+                                }
+                                @if (l.Amount is null && Difference != 0 && (side == Side.Debit ? Difference < 0 : Difference > 0))
+                                {
+                                    <button class="link-btn small" @onclick="() => FillDifference(l)">差額 @Money.Num(Math.Abs(Difference))</button>
+                                }
+                                <button class="icon-btn" @onclick="() => RemoveLine(l)" disabled="@(F.Lines.Count(x => x.Side == side) <= 1)" title="この行を消す" aria-label="この行を消す"><Icon Name="trash" Small="true" /></button>
+                            </div>
+                            <input class="input entry-memo" @bind="l.Memo" placeholder="メモ（取引先など。なくてもよい）" maxlength="60" />
+                        </div>
+                    }
+                    <button class="btn small ghost" @onclick="() => AddLine(side)"><Icon Name="plus" Small="true" />@side.Label()の行を足す</button>
+                </div>
+            }
+        </div>
+
+        <div class="entry-totals">
+            <div><span class="muted small">借方の合計</span><div class="num strong">@Money.Yen(F.DebitTotal)</div></div>
+            <div><span class="muted small">貸方の合計</span><div class="num strong">@Money.Yen(F.CreditTotal)</div></div>
+            <div>
+                <span class="muted small">差</span>
+                @if (Difference == 0 && F.DebitTotal > 0)
+                {
+                    <div class="pos strong"><Icon Name="check" Small="true" /> 一致</div>
+                }
+                else
+                {
+                    <div class="num strong @(Difference != 0 ? "neg" : "")">@Money.Yen(Math.Abs(Difference))</div>
+                }
+            </div>
+        </div>
+
+        @if (_validation is { } v && (v.Errors.Count > 0 || v.Warnings.Count > 0))
+        {
+            <div class="notice @(v.Errors.Count > 0 ? "neg" : "warn")" style="margin-top:12px" role="alert">
+                <Icon Name="alert" />
+                <div>
+                    <b>@(v.Errors.Count > 0 ? "このままでは記入できません" : "確かめてください")</b>
+                    <ul>@foreach (var m in v.Errors.Concat(v.Warnings)) { <li>@m</li> }</ul>
+                </div>
+            </div>
+        }
+
+        <div class="row" style="margin-top:14px">
+            <label class="check small"><input type="checkbox" @bind="F.IsAdjusting" /> 決算整理仕訳として記入する</label>
+            <span class="spacer"></span>
+            <button class="btn" @onclick="Clear">クリア</button>
+            <button class="btn primary big" @onclick="Submit" title="Ctrl+Enter でも記入できます">
+                <Icon Name="check" />@(_confirmWarnings ? "このまま記入する" : "記入する")
+            </button>
+        </div>
+    </div>
+
+    <div class="stack">
+        <div class="card">
+            <div class="card-head"><h3>この仕訳で起きること</h3></div>
+            @if (Effects.Count == 0)
+            {
+                <p class="muted small">科目と金額を入れると、どの勘定がどう動くかをここに示します。</p>
+            }
+            else
+            {
+                <ul class="effects">
+                    @foreach (var (text, up, category) in Effects)
+                    {
+                        <li><span class="badge @(up ? "accent" : "")">@category</span> @text</li>
+                    }
+                </ul>
+                @if (ProfitEffect != 0)
+                {
+                    <p class="small" style="margin-top:8px">→ この期の利益が <b class="@(ProfitEffect > 0 ? "pos" : "neg")">@Money.Yen(Math.Abs(ProfitEffect)) @(ProfitEffect > 0 ? "増えます" : "減ります")</b>。</p>
+                }
+                else
+                {
+                    <p class="small muted" style="margin-top:8px">→ 利益は変わりません（資産・負債・純資産の中での入れかえ）。</p>
+                }
+            }
+        </div>
+
+        <div class="card">
+            <div class="card-head"><h3>よく使う仕訳</h3><span class="muted small">選ぶと科目が入ります</span></div>
+            <div class="templates">
+                @foreach (var t in Templates.For(B.Industry))
+                {
+                    var tt = t;
+                    <button class="template" @onclick="() => UseTemplate(tt)" title="@tt.Hint">
+                        <b>@tt.Title</b>
+                        <span class="small muted">@Name(tt.Debit) / @Name(tt.Credit)</span>
+                    </button>
+                }
+            </div>
+            @if (_lastTemplate is { } lt)
+            {
+                <div class="notice" style="margin-top:12px"><Icon Name="info" /><div class="small">@lt.Hint</div></div>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    private EntryForm F => S.Form;
+    private Validation? _validation;
+    private bool _confirmWarnings;
+    private Template? _lastTemplate;
+    private readonly Dictionary<Guid, string> _amountText = [];
+
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        if (F.Lines.Count == 0) F.Reset(B);
+        EntryCommands.Submit = () => InvokeAsync(Submit);
+    }
+
+    private long Difference => F.DebitTotal - F.CreditTotal;
+
+    private IEnumerable<string> RecentDescriptions => B.Entries.Where(e => e.Kind == EntryKind.Normal).Select(e => e.Description).Reverse().Distinct().Take(30);
+
+    private string AmountText(FormLine l) => _amountText.TryGetValue(l.Id, out var t) ? t : l.Amount is { } a ? Money.Num(a) : "";
+
+    private void OnDate(ChangeEventArgs e)
+    {
+        if (DateOnly.TryParse(e.Value?.ToString(), CultureInfo.InvariantCulture, out var d)) F.Date = d;
+        Changed();
+    }
+
+    private void SetAccount(FormLine l, string? code)
+    {
+        l.AccountCode = code;
+        Changed();
+    }
+
+    private void SetAmount(FormLine l, ChangeEventArgs e)
+    {
+        var text = e.Value?.ToString() ?? "";
+        l.Amount = Money.Parse(text) is { } v and > 0 ? v : null;
+        _amountText.Remove(l.Id);
+        Changed();
+    }
+
+    private void Changed()
+    {
+        _validation = null;
+        _confirmWarnings = false;
+    }
+
+    private void AddLine(Side side)
+    {
+        int idx = F.Lines.FindLastIndex(x => x.Side == side);
+        F.Lines.Insert(idx + 1, new FormLine { Side = side });
+        Changed();
+    }
+
+    private void RemoveLine(FormLine l)
+    {
+        F.Lines.Remove(l);
+        Changed();
+    }
+
+    private void FillDifference(FormLine l)
+    {
+        l.Amount = Math.Abs(Difference);
+        Changed();
+    }
+
+    private bool CanSplitTax(FormLine l) =>
+        B.TaxRatePercent > 0 && l.Amount is > 0 && l.AccountCode is { } c && B.Accounts.TryGet(c, out var a)
+        && c is not (WellKnown.SuspensePaidTax or WellKnown.SuspenseReceivedTax)
+        && !F.Lines.Any(x => x.Side == l.Side && x.AccountCode is WellKnown.SuspensePaidTax or WellKnown.SuspenseReceivedTax)
+        && ((l.Side == Side.Debit && a.Category is AccountCategory.Expense or AccountCategory.Asset && !WellKnown.CashAndDeposits.Contains(c))
+            || (l.Side == Side.Credit && a.Category == AccountCategory.Revenue));
+
+    private void SplitTax(FormLine l)
+    {
+        var (net, tax) = Money.SplitTaxIncluded(l.Amount!.Value, B.TaxRatePercent);
+        if (tax <= 0) return;
+        l.Amount = net;
+        int idx = F.Lines.IndexOf(l);
+        F.Lines.Insert(idx + 1, new FormLine { Side = l.Side, AccountCode = l.Side == Side.Debit ? WellKnown.SuspensePaidTax : WellKnown.SuspenseReceivedTax, Amount = tax });
+        Changed();
+    }
+
+    private void UseTemplate(Template t)
+    {
+        _lastTemplate = t;
+        long? amount = F.Lines.Select(x => x.Amount).FirstOrDefault(a => a is > 0);
+        F.Lines.Clear();
+        if (string.IsNullOrWhiteSpace(F.Description)) F.Description = t.Description;
+        if (t.Tax is { } taxSide && amount is { } gross && B.TaxRatePercent > 0)
+        {
+            var (net, tax) = Money.SplitTaxIncluded(gross, B.TaxRatePercent);
+            F.Lines.Add(new FormLine { Side = Side.Debit, AccountCode = t.Debit, Amount = taxSide == Side.Debit ? net : gross });
+            if (taxSide == Side.Debit) F.Lines.Add(new FormLine { Side = Side.Debit, AccountCode = WellKnown.SuspensePaidTax, Amount = tax });
+            F.Lines.Add(new FormLine { Side = Side.Credit, AccountCode = t.Credit, Amount = taxSide == Side.Credit ? net : gross });
+            if (taxSide == Side.Credit) F.Lines.Add(new FormLine { Side = Side.Credit, AccountCode = WellKnown.SuspenseReceivedTax, Amount = tax });
+        }
+        else
+        {
+            F.Lines.Add(new FormLine { Side = Side.Debit, AccountCode = t.Debit, Amount = amount });
+            F.Lines.Add(new FormLine { Side = Side.Credit, AccountCode = t.Credit, Amount = amount });
+            if (t.Tax is not null && B.TaxRatePercent > 0)
+                S.ShowToast("金額を入れてから「税を分ける」を押すと、消費税の行ができます。");
+        }
+        Changed();
+    }
+
+    private void Clear()
+    {
+        F.Clear();
+        _amountText.Clear();
+        _lastTemplate = null;
+        Changed();
+    }
+
+    private async Task Submit()
+    {
+        var draft = F.ToDraft();
+        var v = B.Validate(draft);
+        if (!v.IsValid || (v.Warnings.Count > 0 && !_confirmWarnings))
+        {
+            _validation = v;
+            _confirmWarnings = v.IsValid;
+            StateHasChanged();
+            return;
+        }
+        var e = B.Post(draft);
+        await S.CommitAsync();
+        F.Clear();
+        _amountText.Clear();
+        _validation = null;
+        _confirmWarnings = false;
+        S.ShowToast($"仕訳 {e.No} を記入しました（{e.Date:M/d} {e.Description}）。");
+        await Io.FocusAsync("entry-desc");
+    }
+
+    // ---------------------------------------------------------------- 起きること
+
+    private List<(string Text, bool Up, string Category)> Effects
+    {
+        get
+        {
+            var list = new List<(string, bool, string)>();
+            foreach (var l in F.Lines.Where(l => l.AccountCode is not null && l.Amount is > 0))
+            {
+                if (!B.Accounts.TryGet(l.AccountCode!, out var a)) continue;
+                bool up = l.Side == a.NormalSide;
+                string verb = a.Category switch
+                {
+                    AccountCategory.Revenue or AccountCategory.Expense => up ? "発生" : "取り消し",
+                    _ => up ? "増加" : "減少",
+                };
+                list.Add(($"{a.Name}が {Money.Yen(l.Amount!.Value)} {verb}", up, a.IsContra ? $"{a.Category.Label()}の評価" : a.Category.Label()));
+            }
+            return list;
+        }
+    }
+
+    /// <summary>この仕訳で利益がいくら動くか（収益の貸方・費用の借方の差）</summary>
+    private long ProfitEffect =>
+        F.Lines.Where(l => l.AccountCode is not null && l.Amount is > 0 && B.Accounts.TryGet(l.AccountCode, out var a) && a.IsIncomeStatement)
+            .Sum(l => l.Side == Side.Credit ? l.Amount!.Value : -l.Amount!.Value);
+
+    protected override void OnDisposing() => EntryCommands.Submit = null;
+}

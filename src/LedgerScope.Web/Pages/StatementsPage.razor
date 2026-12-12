@@ -1,0 +1,118 @@
+@inherits StateComponent
+
+<div class="page-head">
+    <div>
+        <h1>財務諸表</h1>
+        <p class="lead">決算整理後の残高から作った、損益計算書と貸借対照表です。@(Done ? "" : "決算整理がまだなので、仮の数字です。")</p>
+    </div>
+    <div class="actions">
+        <button class="btn" @onclick="OpenReport"><Icon Name="print" />レポート（印刷・PDF）</button>
+    </div>
+</div>
+
+@{
+    var pl = IncomeStatement.Build(B);
+    var bs = BalanceSheet.Build(B);
+    bool clinic = B.Industry == AccountPresets.Kind.Clinic;
+    long current = bs.CurrentAssets.Total, currentLiab = bs.CurrentLiabilities.Total;
+}
+
+@if (!Done)
+{
+    <div class="notice warn" style="margin-bottom:16px"><Icon Name="alert" /><div>決算整理（売上原価・減価償却など）が記入されていません。正しい利益にするには「決算整理・振替」を先に進めてください。</div></div>
+}
+
+<div class="grid four" style="margin-bottom:16px">
+    <div class="card kpi"><div class="kpi-label">@(clinic ? "医業収益" : "売上高")</div><div class="kpi-value">@Money.Compact(pl.Sales.Total)</div></div>
+    <div class="card kpi"><div class="kpi-label">@(clinic ? "医業利益" : "営業利益")</div><div class="kpi-value @(pl.OperatingIncome < 0 ? "neg" : "")">@Money.Compact(pl.OperatingIncome)</div><div class="kpi-sub">利益率 @Pct(pl.OperatingIncome, pl.Sales.Total)</div></div>
+    <div class="card kpi"><div class="kpi-label">当期純利益</div><div class="kpi-value @(pl.NetIncome < 0 ? "neg" : "pos")">@Money.Compact(pl.NetIncome)</div><div class="kpi-sub">利益率 @Pct(pl.NetIncome, pl.Sales.Total)</div></div>
+    <div class="card kpi"><div class="kpi-label">総資産</div><div class="kpi-value">@Money.Compact(bs.TotalAssets)</div><div class="kpi-sub">自己資本比率 @Pct(bs.TotalEquity, bs.TotalAssets)</div></div>
+</div>
+
+<div class="grid two">
+    <div class="card">
+        <div class="card-head"><h2>損益計算書</h2><span class="muted small">@B.Period.Start.ToString("yyyy/M/d", CultureInfo.InvariantCulture)〜@B.Period.End.ToString("yyyy/M/d", CultureInfo.InvariantCulture)</span></div>
+        <table class="table statement">
+            <tbody>
+                @foreach (var l in pl.Lines(clinic))
+                {
+                    <tr class="@(l.IsSubtotal ? "total" : l.Indent == 0 && l.Code is null ? "sub" : "")">
+                        <td class="indent-@(l.IsSubtotal || l.Code is null ? 0 : l.Indent)">@l.Label</td>
+                        <td class="num @(l.IsSubtotal && l.Amount < 0 ? "neg" : "")">@(l.Code is null && !l.IsSubtotal ? "" : Money.Num(l.Amount))</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+
+    <div class="card">
+        <div class="card-head"><h2>貸借対照表</h2><span class="muted small">@bs.AsOf.ToString("yyyy年M月d日", CultureInfo.InvariantCulture) 現在</span><span class="badge @(bs.IsBalanced ? "pos" : "neg")">@(bs.IsBalanced ? "資産 = 負債 + 純資産" : "一致しません")</span></div>
+        <table class="table statement">
+            <tbody>
+                <tr class="sub"><td>資産の部</td><td></td></tr>
+                @foreach (var sec in new[] { bs.CurrentAssets, bs.FixedAssets })
+                {
+                    <tr><td class="strong">@sec.Title</td><td></td></tr>
+                    @foreach (var l in sec.Lines) { <tr><td class="indent-@l.Indent">@l.Label</td><td class="num">@Money.Num(l.Amount)</td></tr> }
+                    <tr class="total"><td>@(sec.Title)合計</td><td class="num">@Money.Num(sec.Total)</td></tr>
+                }
+                <tr class="total"><td>資産合計</td><td class="num strong">@Money.Num(bs.TotalAssets)</td></tr>
+                <tr class="sub"><td>負債の部</td><td></td></tr>
+                @foreach (var sec in new[] { bs.CurrentLiabilities, bs.LongTermLiabilities }.Where(s => s.Lines.Count > 0))
+                {
+                    <tr><td class="strong">@sec.Title</td><td></td></tr>
+                    @foreach (var l in sec.Lines) { <tr><td class="indent-1">@l.Label</td><td class="num">@Money.Num(l.Amount)</td></tr> }
+                    <tr class="total"><td>@(sec.Title)合計</td><td class="num">@Money.Num(sec.Total)</td></tr>
+                }
+                <tr class="total"><td>負債合計</td><td class="num">@Money.Num(bs.TotalLiabilities)</td></tr>
+                <tr class="sub"><td>純資産の部</td><td></td></tr>
+                @foreach (var l in bs.Equity.Lines)
+                {
+                    <tr><td class="indent-1">@l.Label @if (l.Code == WellKnown.RetainedEarnings && !B.IsClosed) { <small class="muted">（当期純利益 @Money.Num(bs.NetIncome) を含む）</small> }</td><td class="num">@Money.Num(l.Amount)</td></tr>
+                }
+                <tr class="total"><td>純資産合計</td><td class="num">@Money.Num(bs.TotalEquity)</td></tr>
+                <tr class="total"><td>負債・純資産合計</td><td class="num strong">@Money.Num(bs.TotalLiabilitiesAndEquity)</td></tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="grid two" style="margin-top:16px">
+    <div class="card">
+        <div class="card-head"><h3>財務の指標</h3></div>
+        <table class="table compact">
+            <tbody>
+                <tr><td>@(clinic ? "医業総利益率" : "売上総利益率")</td><td class="num">@Pct(pl.GrossProfit, pl.Sales.Total)</td><td class="small muted">売上総利益 ÷ 売上高。商品の値入れの力</td></tr>
+                <tr><td>@(clinic ? "医業利益率" : "営業利益率")</td><td class="num">@Pct(pl.OperatingIncome, pl.Sales.Total)</td><td class="small muted">本業でのもうけの割合</td></tr>
+                <tr><td>流動比率</td><td class="num">@Pct(current, currentLiab)</td><td class="small muted">流動資産 ÷ 流動負債。1 年以内に払う分を払えるか（200% 以上が安心の目安）</td></tr>
+                <tr><td>自己資本比率</td><td class="num">@Pct(bs.TotalEquity, bs.TotalAssets)</td><td class="small muted">純資産 ÷ 総資産。返さなくてよいお金の割合</td></tr>
+                <tr><td>総資産利益率（ROA）</td><td class="num">@Pct(pl.NetIncome, bs.TotalAssets)</td><td class="small muted">当期純利益 ÷ 総資産</td></tr>
+                <tr><td>自己資本利益率（ROE）</td><td class="num">@Pct(pl.NetIncome, bs.TotalEquity)</td><td class="small muted">当期純利益 ÷ 純資産</td></tr>
+            </tbody>
+        </table>
+    </div>
+    <div class="card">
+        <div class="card-head"><h3>費用の内訳</h3></div>
+        @{
+            var expenses = pl.CostOfSales.Lines.Concat(pl.SellingAndAdmin.Lines).Concat(pl.NonOperatingExpenses.Lines).Where(l => l.Amount > 0).OrderByDescending(l => l.Amount).ToList();
+            long totalExp = Math.Max(1, expenses.Sum(l => l.Amount));
+        }
+        @foreach (var l in expenses.Take(9))
+        {
+            <div class="share-row"><span>@l.Label</span><div class="bar-track"><span style="width:@((100.0 * l.Amount / totalExp).ToString("0.#", CultureInfo.InvariantCulture))%"></span></div><span class="num small">@Pct(l.Amount, pl.Sales.Total)</span></div>
+        }
+        <p class="small muted" style="margin-top:6px">右の数字は、@(clinic ? "医業収益" : "売上高")に対する割合。</p>
+    </div>
+</div>
+
+@code {
+    private bool Done => B.Entries.Any(e => e.Kind == EntryKind.Adjusting);
+
+    private static string Pct(long a, long b) => b == 0 ? "—" : (100.0 * a / b).ToString("0.0", CultureInfo.InvariantCulture) + "%";
+
+    private async Task OpenReport()
+    {
+        var html = Reports.FinancialStatements(B);
+        if (!await Io.OpenHtmlAsync(html)) await Io.DownloadTextAsync($"{S.FileBaseName}_財務諸表.html", "text/html", html);
+    }
+}

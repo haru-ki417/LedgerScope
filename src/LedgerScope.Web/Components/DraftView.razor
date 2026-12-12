@@ -1,0 +1,19 @@
+@* 記入する前の仕訳（決算整理・取り込みの確認用） *@
+<div class="entry-view draft">
+    <div class="entry-view-head">
+        <span class="num">@Draft.Date.ToString("yyyy/MM/dd", CultureInfo.InvariantCulture)</span>
+        <span class="entry-view-desc">@Draft.Description</span>
+        @if (Draft.Kind != EntryKind.Normal) { <span class="badge accent">@Draft.Kind.Label()</span> }
+    </div>
+    <div class="entry-view-body">
+        <div>@foreach (var l in Draft.Lines.Where(l => l.Side == Side.Debit)) { <div class="entry-view-line"><span>@NameOf(l.AccountCode)</span><span class="num">@Money.Num(l.Amount)</span></div> }</div>
+        <div>@foreach (var l in Draft.Lines.Where(l => l.Side == Side.Credit)) { <div class="entry-view-line"><span>@NameOf(l.AccountCode)</span><span class="num">@Money.Num(l.Amount)</span></div> }</div>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public EntryDraft Draft { get; set; } = default!;
+    [Parameter, EditorRequired] public Book Book { get; set; } = default!;
+
+    private string NameOf(string code) => Book.Accounts.TryGet(code, out var a) ? a.Name : $"（{code}）";
+}

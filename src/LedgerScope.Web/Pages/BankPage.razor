@@ -1,0 +1,198 @@
+@inherits StateComponent
+
+<div class="page-head">
+    <div>
+        <h1>銀行明細の取り込み</h1>
+        <p class="lead">ネットバンキングの入出金明細（CSV）を読み込み、仕訳の下書きにします。摘要の言葉から相手の科目を選び、確かめてから記入します。</p>
+    </div>
+    <div class="actions">
+        <button class="btn" @onclick="DownloadDemo"><Icon Name="download" />試し用の明細</button>
+        <label class="btn primary" for="bank-csv"><Icon Name="upload" />明細（CSV）を選ぶ</label>
+        <InputFile id="bank-csv" class="hidden-input" OnChange="OnFile" accept=".csv,text/csv" />
+    </div>
+</div>
+
+<div class="grid side">
+    <div class="card">
+        @if (_rows.Count == 0)
+        {
+            <div class="empty">
+                <p><Icon Name="bank" /></p>
+                <p>CSV を選ぶと、ここに明細が並びます。</p>
+                <p class="small">列の名前（日付・摘要・出金・入金・残高、または金額）で列を探すので、多くの銀行の形式に対応します。Shift_JIS の文字も読めます。ファイルはこの端末の中だけで読み、どこにも送りません。</p>
+            </div>
+        }
+        else
+        {
+            <div class="row" style="margin-bottom:10px">
+                <label class="field" style="width:200px"><span>この明細の口座</span>
+                    <select class="input" @bind="_bankAccount">
+                        @foreach (var acc in new[] { WellKnown.OrdinaryDeposit, WellKnown.CurrentDeposit, "1030" }.Where(c => B.Accounts.Contains(c))) { <option value="@acc">@Name(acc)</option> }
+                    </select>
+                </label>
+                <span class="spacer"></span>
+                <span class="small muted">@_rows.Count(r => r.Include) 件を選択 ・ @_format</span>
+            </div>
+            @if (_problems.Count > 0)
+            {
+                <details class="explain" style="margin-bottom:10px"><summary>読めなかった行（@_problems.Count 件）</summary><ul class="small">@foreach (var p in _problems.Take(20)) { <li>@p</li> }</ul></details>
+            }
+            <div class="table-wrap">
+                <table class="table compact bank-table">
+                    <thead><tr><th><input type="checkbox" checked="@_rows.All(r => r.Include)" @onchange="e => SetAll((bool)e.Value!)" aria-label="すべて選ぶ" /></th><th>日付</th><th>摘要</th><th class="num">出金</th><th class="num">入金</th><th>相手の科目</th><th>税込</th></tr></thead>
+                    <tbody>
+                        @foreach (var r in _rows)
+                        {
+                            var row = r;
+                            <tr class="@(row.Duplicate ? "muted" : "")">
+                                <td><input type="checkbox" @bind="row.Include" aria-label="選ぶ" /></td>
+                                <td class="num">@row.Data.Date.ToString("M/d", CultureInfo.InvariantCulture)</td>
+                                <td>@row.Data.Description @if (row.Duplicate) { <span class="badge warn">記入済みらしい</span> }</td>
+                                <td class="num">@Money.NumOrBlank(row.Data.Withdrawal)</td>
+                                <td class="num">@Money.NumOrBlank(row.Data.Deposit)</td>
+                                <td style="min-width:170px"><AccountPicker Accounts="B.Accounts" Value="@row.Account" ValueChanged="v => row.Account = v" Invalid="@(row.Include && row.Account is null)" Placeholder="選んでください" /></td>
+                                <td><input type="checkbox" @bind="row.TaxIncluded" aria-label="税込み" /></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <div class="row" style="margin-top:12px">
+                <span class="small muted">「税込」に印を付けると、消費税（@(B.TaxRatePercent)%）を仮払消費税・仮受消費税に分けます。</span>
+                <span class="spacer"></span>
+                <button class="btn" @onclick="() => _rows.Clear()">やめる</button>
+                <button class="btn primary" @onclick="PostSelected" disabled="@(!_rows.Any(r => r.Include))"><Icon Name="check" />選んだ @_rows.Count(r => r.Include) 件を記入</button>
+            </div>
+        }
+    </div>
+
+    <div class="card">
+        <div class="card-head"><h3>科目を選ぶ決まり</h3><button class="link-btn small" @onclick="() => { S.ResetRules(); Rematch(); }">はじめに戻す</button></div>
+        <p class="small muted">摘要にこの言葉が入っていたら、この科目にします（上から順に見ます。全角・半角は区別しません）。</p>
+        <table class="table compact">
+            <thead><tr><th>言葉</th><th>科目</th><th>税込</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var rule in S.Rules.ToList())
+                {
+                    var r = rule;
+                    <tr><td>@r.Keyword</td><td>@Name(r.AccountCode)</td><td>@(r.TaxIncluded ? "○" : "")</td><td><button class="icon-btn" @onclick="() => { S.Rules.Remove(r); Rematch(); }" aria-label="消す"><Icon Name="trash" Small="true" /></button></td></tr>
+                }
+            </tbody>
+        </table>
+        <div class="field-row" style="margin-top:10px;grid-template-columns:1fr 1.4fr">
+            <input class="input" placeholder="言葉（例: アマゾン）" @bind="_newKeyword" />
+            <AccountPicker Accounts="B.Accounts" Value="@_newAccount" ValueChanged="v => _newAccount = v" />
+        </div>
+        <div class="row" style="margin-top:8px">
+            <label class="check small"><input type="checkbox" @bind="_newTax" /> 税込み</label>
+            <span class="spacer"></span>
+            <button class="btn small" disabled="@(string.IsNullOrWhiteSpace(_newKeyword) || _newAccount is null)" @onclick="AddRule"><Icon Name="plus" Small="true" />決まりを足す</button>
+        </div>
+    </div>
+</div>
+
+@code {
+    private sealed class Row(BankRow row)
+    {
+        public BankRow Data { get; } = row;
+        public string? Account { get; set; }
+        public bool TaxIncluded { get; set; }
+        public bool Include { get; set; } = true;
+        public bool Duplicate { get; set; }
+    }
+
+    private List<Row> _rows = [];
+    private List<string> _problems = [];
+    private string? _format;
+    private string _bankAccount = WellKnown.OrdinaryDeposit;
+    private string _newKeyword = "";
+    private string? _newAccount;
+    private bool _newTax;
+
+    private async Task OnFile(InputFileChangeEventArgs e)
+    {
+        try
+        {
+            var bytes = await BrowserIo.ReadFileAsync(e.File, 5 * 1024 * 1024);
+            Load(await Io.DecodeTextAsync(bytes));
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or JSException)
+        {
+            S.ShowToast(ex.Message, true);
+        }
+    }
+
+    private void Load(string text)
+    {
+        var result = BankStatement.Parse(text);
+        _problems = [.. result.Problems];
+        _format = result.Format;
+        _rows = [.. result.Rows.Select(r => new Row(r))];
+        Rematch();
+        int outside = _rows.Count(r => !B.Period.Contains(r.Data.Date));
+        foreach (var r in _rows.Where(r => !B.Period.Contains(r.Data.Date))) r.Include = false;
+        if (_rows.Count == 0) S.ShowToast(result.Problems.FirstOrDefault() ?? "明細の行がありませんでした。", true);
+        else if (outside > 0) S.ShowToast($"会計期間の外の {outside} 件は、選択から外しました。");
+    }
+
+    private void Rematch()
+    {
+        foreach (var r in _rows)
+        {
+            var rule = BankStatement.Match(r.Data, S.Rules);
+            r.Account = rule?.AccountCode;
+            r.TaxIncluded = rule?.TaxIncluded ?? false;
+            r.Duplicate = B.Entries.Any(e => e.Date == r.Data.Date && e.Total == r.Data.Amount && e.Lines.Any(l => l.AccountCode == _bankAccount) && !B.IsReversed(e.No));
+            if (r.Duplicate) r.Include = false;
+        }
+    }
+
+    private void SetAll(bool on)
+    {
+        foreach (var r in _rows) r.Include = on;
+    }
+
+    private void AddRule()
+    {
+        S.Rules.Insert(0, new MatchRule(_newKeyword.Trim(), _newAccount!, _newTax));
+        _newKeyword = "";
+        _newAccount = null;
+        _newTax = false;
+        Rematch();
+    }
+
+    private async Task PostSelected()
+    {
+        var chosen = _rows.Where(r => r.Include).ToList();
+        if (chosen.Any(r => r.Account is null)) { S.ShowToast("相手の科目が選ばれていない行があります。", true); return; }
+        var drafts = chosen.Select(r => BankStatement.ToDraft(B, r.Data, _bankAccount, r.Account!, r.TaxIncluded)).OrderBy(d => d.Date).ToList();
+        foreach (var d in drafts)
+        {
+            var v = B.Validate(d);
+            if (!v.IsValid) { S.ShowToast($"{d.Date:M/d} {d.Description}: {string.Join(" ", v.Errors)}", true); return; }
+        }
+        foreach (var d in drafts) B.Post(d);
+        await S.CommitAsync();
+        foreach (var r in chosen) _rows.Remove(r);
+        S.ShowToast($"{drafts.Count} 件の仕訳を記入しました。");
+    }
+
+    /// <summary>試し用の明細（架空）。Shift_JIS ではなく UTF-8 で作る</summary>
+    private async Task DownloadDemo()
+    {
+        var y = B.Period.Start.Year;
+        var m = B.Period.Start.Month;
+        string D(int addMonths, int day) => new DateOnly(y, m, 1).AddMonths(addMonths).AddDays(day - 1).ToString("yyyy/MM/dd", CultureInfo.InvariantCulture);
+        var csv = $"""
+            日付,摘要,お引出し,お預入れ,差引残高
+            {D(0, 3)},デンキ　カンサイデンリョク,"12,540",,"987,460"
+            {D(0, 6)},エヌ・テイ・テイ　ヒガシ,"5,500",,"981,960"
+            {D(0, 10)},振込　ナカヨシシヨウジ,,"220,000","1,201,960"
+            {D(0, 15)},水道料金,"3,850",,"1,198,110"
+            {D(0, 25)},給与振込,"312,000",,"886,110"
+            {D(0, 27)},家賃　ミドリフドウサン,"100,000",,"786,110"
+            {D(0, 28)},振込手数料,440,,"785,670"
+            """;
+        await Io.DownloadAsync("試し用_入出金明細.csv", "text/csv", [.. Exchange.Utf8Bom, .. System.Text.Encoding.UTF8.GetBytes(csv.Replace("\n", "\r\n", StringComparison.Ordinal))]);
+    }
+}

@@ -1,0 +1,85 @@
+@* 勘定科目を選ぶ欄。名前・読み（ひらがな）・コードで絞り込める。↑↓ で選び Enter で決める *@
+<div class="picker">
+    <input id="@Id" class="input @(Invalid ? "invalid" : "")" value="@(_open ? _query : Display)" placeholder="@Placeholder" autocomplete="off"
+           role="combobox" aria-expanded="@_open" aria-autocomplete="list" aria-label="@AriaLabel"
+           @onfocus="Open" @oninput="OnInput" @onkeydown="OnKey" @onblur="OnBlur" />
+    @if (_open)
+    {
+        <div class="picker-list" role="listbox">
+            @if (_items.Count == 0)
+            {
+                <div class="picker-empty">当てはまる科目がありません</div>
+            }
+            @for (int i = 0; i < _items.Count; i++)
+            {
+                var a = _items[i];
+                int idx = i;
+                <div class="picker-item @(idx == _active ? "on" : "")" role="option" aria-selected="@(a.Code == Value)" @onmousedown="() => Choose(a)" @onmousedown:preventDefault="true">
+                    <span class="num faint">@a.Code</span>
+                    <span>@a.Name</span>
+                    <span class="badge">@a.Category.Label()</span>
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public ChartOfAccounts Accounts { get; set; } = default!;
+    [Parameter] public string? Value { get; set; }
+    [Parameter] public EventCallback<string?> ValueChanged { get; set; }
+    [Parameter] public Func<Account, bool>? Filter { get; set; }
+    [Parameter] public string Placeholder { get; set; } = "科目を選ぶ";
+    [Parameter] public string? Id { get; set; }
+    [Parameter] public bool Invalid { get; set; }
+    [Parameter] public string AriaLabel { get; set; } = "勘定科目";
+
+    private bool _open;
+    private string _query = "";
+    private int _active;
+    private List<Account> _items = [];
+
+    private string Display => Value is not null && Accounts.TryGet(Value, out var a) ? a.Name : "";
+
+    private void Open()
+    {
+        _open = true;
+        _query = "";
+        Refresh();
+        _active = Math.Max(0, _items.FindIndex(a => a.Code == Value));
+    }
+
+    private void OnInput(ChangeEventArgs e)
+    {
+        _query = e.Value?.ToString() ?? "";
+        _open = true;
+        Refresh();
+        _active = 0;
+    }
+
+    private void Refresh() =>
+        _items = [.. Accounts.Search(_query).Where(a => a.Group != StatementGroup.Closing && (Filter?.Invoke(a) ?? true)).Take(60)];
+
+    private async Task OnKey(KeyboardEventArgs e)
+    {
+        if (!_open && e.Key is "ArrowDown" or "Enter") { Open(); return; }
+        switch (e.Key)
+        {
+            case "ArrowDown": _active = Math.Min(_items.Count - 1, _active + 1); break;
+            case "ArrowUp": _active = Math.Max(0, _active - 1); break;
+            case "Enter" or "Tab" when _items.Count > 0 && _open && (_query.Length > 0 || e.Key == "Enter"):
+                await Choose(_items[Math.Clamp(_active, 0, _items.Count - 1)]);
+                break;
+            case "Escape": _open = false; break;
+        }
+    }
+
+    private void OnBlur() => _open = false;
+
+    private async Task Choose(Account a)
+    {
+        _open = false;
+        _query = "";
+        await ValueChanged.InvokeAsync(a.Code);
+    }
+}

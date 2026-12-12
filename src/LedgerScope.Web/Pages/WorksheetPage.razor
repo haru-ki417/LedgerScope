@@ -1,0 +1,64 @@
+@inherits StateComponent
+
+<div class="page-head">
+    <div>
+        <h1>精算表（8 桁）</h1>
+        <p class="lead">決算整理前の試算表に決算整理（修正記入）を足し、損益計算書と貸借対照表に分けた表です。</p>
+    </div>
+</div>
+
+@{ var ws = Worksheet.Build(B); }
+<div class="notice @(ws.IsConsistent ? "pos" : "neg")" style="margin-bottom:14px">
+    <Icon Name="@(ws.IsConsistent ? "check" : "alert")" />
+    <div>
+        損益計算書の欄の差（@Money.Yen(ws.NetIncomeFromPl)）と、貸借対照表の欄の差（@Money.Yen(ws.NetIncomeFromBs)）が@(ws.IsConsistent ? "一致しています。これが当期純利益です。" : "一致しません。")
+    </div>
+</div>
+@if (ws.AdjustDebit == 0)
+{
+    <div class="notice warn" style="margin-bottom:14px"><Icon Name="info" /><div>決算整理はまだ記入されていません。「決算整理・振替」で記入すると、修正記入の欄に入ります。</div></div>
+}
+
+<div class="card">
+    <div class="table-wrap">
+        <table class="table compact worksheet">
+            <thead>
+                <tr><th rowspan="2">勘定科目</th><th colspan="2" class="center">残高試算表</th><th colspan="2" class="center">修正記入</th><th colspan="2" class="center">損益計算書</th><th colspan="2" class="center">貸借対照表</th></tr>
+                <tr><th class="num">借方</th><th class="num">貸方</th><th class="num">借方</th><th class="num">貸方</th><th class="num">借方</th><th class="num">貸方</th><th class="num">借方</th><th class="num">貸方</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var r in ws.Rows)
+                {
+                    <tr>
+                        <td class="nowrap">@r.Account.Name</td>
+                        <td class="num">@Money.NumOrBlank(r.TrialDebit)</td><td class="num">@Money.NumOrBlank(r.TrialCredit)</td>
+                        <td class="num accent">@Money.NumOrBlank(r.AdjustDebit)</td><td class="num accent">@Money.NumOrBlank(r.AdjustCredit)</td>
+                        <td class="num">@Money.NumOrBlank(r.PlDebit)</td><td class="num">@Money.NumOrBlank(r.PlCredit)</td>
+                        <td class="num">@Money.NumOrBlank(r.BsDebit)</td><td class="num">@Money.NumOrBlank(r.BsCredit)</td>
+                    </tr>
+                }
+                <tr class="total">
+                    <td>@(ws.NetIncomeFromPl >= 0 ? "当期純利益" : "当期純損失")</td>
+                    <td></td><td></td><td></td><td></td>
+                    <td class="num">@(ws.NetIncomeFromPl > 0 ? Money.Num(ws.NetIncomeFromPl) : "")</td><td class="num">@(ws.NetIncomeFromPl < 0 ? Money.Num(-ws.NetIncomeFromPl) : "")</td>
+                    <td class="num">@(ws.NetIncomeFromBs < 0 ? Money.Num(-ws.NetIncomeFromBs) : "")</td><td class="num">@(ws.NetIncomeFromBs > 0 ? Money.Num(ws.NetIncomeFromBs) : "")</td>
+                </tr>
+            </tbody>
+            <tfoot>
+                <tr>
+                    <td>合計</td>
+                    <td class="num">@Money.Num(ws.TrialDebit)</td><td class="num">@Money.Num(ws.TrialCredit)</td>
+                    <td class="num">@Money.Num(ws.AdjustDebit)</td><td class="num">@Money.Num(ws.AdjustCredit)</td>
+                    <td class="num">@Money.Num(Math.Max(ws.PlDebit, ws.PlCredit))</td><td class="num">@Money.Num(Math.Max(ws.PlDebit, ws.PlCredit))</td>
+                    <td class="num">@Money.Num(Math.Max(ws.BsDebit, ws.BsCredit))</td><td class="num">@Money.Num(Math.Max(ws.BsDebit, ws.BsCredit))</td>
+                </tr>
+            </tfoot>
+        </table>
+    </div>
+</div>
+
+<details class="explain" style="margin-top:16px">
+    <summary>精算表の読み方</summary>
+    <p>① 残高試算表の欄に、決算整理前の残高を写します。② 修正記入の欄に、決算整理仕訳を書きます。③ 収益・費用の勘定は損益計算書の欄へ、資産・負債・純資産の勘定は貸借対照表の欄へ、修正後の残高を移します。</p>
+    <p>損益計算書の欄では「貸方（収益）− 借方（費用）」が、貸借対照表の欄では「借方（資産）− 貸方（負債・純資産）」が、どちらも当期純利益になります。貸借対照表の純資産には、まだ今期の利益が入っていないためです。</p>
+</details>

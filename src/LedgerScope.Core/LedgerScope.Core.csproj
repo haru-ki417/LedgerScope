@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>LedgerScope.Core</RootNamespace>
+    <!-- CA1716: 「Journal」「Closing」などは VB の予約語と重なるが、C# からしか使わない
+         CA1034: 入れ子の型（ImportedEntry など）は、外側の型と一緒にしか使わない -->
+    <NoWarn>$(NoWarn);CA1716;CA1034;CA1002;CA2227</NoWarn>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="LedgerScope.Tests" />
+  </ItemGroup>
+
+</Project>

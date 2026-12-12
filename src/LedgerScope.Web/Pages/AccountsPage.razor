@@ -1,0 +1,100 @@
+@inherits StateComponent
+
+<div class="page-head">
+    <div>
+        <h1>勘定科目</h1>
+        <p class="lead">この帳簿で使う科目の一覧です。科目を足したり、使わない科目を止めたりできます（記入のある科目は消せません）。</p>
+    </div>
+</div>
+
+<div class="grid side">
+    <div class="card">
+        <div class="segments" style="margin-bottom:12px">
+            @foreach (var c in Enum.GetValues<AccountCategory>())
+            {
+                var cat = c;
+                <button class="seg @(_category == cat ? "on" : "")" @onclick="() => _category = cat">@cat.Label()</button>
+            }
+        </div>
+        @{ var totals = Balances.Collect(B, Stage.AfterAdjustment); }
+        <div class="table-wrap">
+            <table class="table compact">
+                <thead><tr><th>コード</th><th>科目</th><th>表示区分</th><th class="num">残高</th><th>使用</th></tr></thead>
+                <tbody>
+                    @foreach (var a in B.Accounts.Where(a => a.Category == _category && a.Group != StatementGroup.Closing))
+                    {
+                        var acc = a;
+                        long bal = totals.GetValueOrDefault(a.Code).BalanceFor(a);
+                        <tr class="@(acc.IsActive ? "" : "muted")">
+                            <td class="num faint">@acc.Code</td>
+                            <td>@acc.Name @if (acc.IsContra) { <span class="badge">評価勘定</span> }</td>
+                            <td class="small">@acc.Group.Label()</td>
+                            <td class="num">@Money.NumOrBlank(bal)</td>
+                            <td><input type="checkbox" checked="@acc.IsActive" @onchange="e => Toggle(acc, (bool)e.Value!)" aria-label="使用中" /></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-head"><h3>科目を足す</h3></div>
+        <label class="field"><span>科目名</span><input class="input" @bind="_name" maxlength="30" placeholder="例: 会議費" /></label>
+        <label class="field" style="margin-top:10px"><span>読み（ひらがな。検索に使う）</span><input class="input" @bind="_kana" maxlength="40" placeholder="かいぎひ" /></label>
+        <div class="field-row" style="margin-top:10px">
+            <label class="field"><span>区分</span>
+                <select class="input" value="@_newCategory" @onchange="OnCategory">
+                    @foreach (var c in Enum.GetValues<AccountCategory>()) { <option value="@c">@c.Label()</option> }
+                </select>
+            </label>
+            <label class="field"><span>表示区分</span>
+                <select class="input" @bind="_group">
+                    @foreach (var g in Enum.GetValues<StatementGroup>().Where(g => g != StatementGroup.Closing && g.Allows(_newCategory))) { <option value="@g">@g.Label()</option> }
+                </select>
+            </label>
+        </div>
+        <p class="small muted" style="margin-top:8px">コードは @B.Accounts.NextCode(_newCategory) になります。</p>
+        @if (_error is not null) { <div class="notice neg"><Icon Name="alert" />@_error</div> }
+        <button class="btn primary" style="margin-top:10px" @onclick="Add" disabled="@string.IsNullOrWhiteSpace(_name)"><Icon Name="plus" />足す</button>
+    </div>
+</div>
+
+@code {
+    private AccountCategory _category = AccountCategory.Asset;
+    private string _name = "", _kana = "";
+    private AccountCategory _newCategory = AccountCategory.Expense;
+    private StatementGroup _group = StatementGroup.SellingAndAdmin;
+    private string? _error;
+
+    private void OnCategory(ChangeEventArgs e)
+    {
+        _newCategory = Enum.Parse<AccountCategory>(e.Value!.ToString()!);
+        _group = Enum.GetValues<StatementGroup>().First(g => g != StatementGroup.Closing && g.Allows(_newCategory));
+    }
+
+    private async Task Add()
+    {
+        try
+        {
+            var a = new Account(B.Accounts.NextCode(_newCategory), _name.Trim(), _newCategory, _group, Kana: string.IsNullOrWhiteSpace(_kana) ? null : _kana.Trim());
+            B.AddAccount(a);
+            await S.CommitAsync();
+            S.ShowToast($"「{a.Name}」を足しました（{a.Code}）。");
+            _category = _newCategory;
+            _name = _kana = "";
+            _error = null;
+        }
+        catch (ArgumentException ex) { _error = ex.Message.Split(" (Parameter")[0]; }
+    }
+
+    private async Task Toggle(Account a, bool on)
+    {
+        try
+        {
+            B.UpdateAccount(a with { IsActive = on });
+            await S.CommitAsync();
+        }
+        catch (InvalidOperationException ex) { S.ShowToast(ex.Message, true); }
+    }
+}

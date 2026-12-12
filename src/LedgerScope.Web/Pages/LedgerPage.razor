@@ -1,0 +1,125 @@
+@inherits StateComponent
+
+<div class="page-head">
+    <div>
+        <h1>総勘定元帳</h1>
+        <p class="lead">1 つの勘定の動きを日付の順に並べ、残高を追います。仕訳帳の仕訳を、勘定ごとに転記したものです。</p>
+    </div>
+</div>
+
+<div class="card tight no-print" style="margin-bottom:14px">
+    <div class="row">
+        <div style="width:260px;max-width:100%"><AccountPicker Accounts="B.Accounts" Value="@S.LedgerAccount" ValueChanged="v => { if (v is not null) S.LedgerAccount = v; }" /></div>
+        <div class="segments">
+            <button class="seg @(_view == View.List ? "on" : "")" @onclick="() => _view = View.List">表</button>
+            <button class="seg @(_view == View.T ? "on" : "")" @onclick="() => _view = View.T">T 字勘定</button>
+        </div>
+        <label class="check small"><input type="checkbox" @bind="_includeClosing" /> 決算振替も含める</label>
+        <span class="spacer"></span>
+        <div class="row small">
+            @foreach (var code in Quick.Where(c => B.Accounts.Contains(c)))
+            {
+                var c = code;
+                <button class="link-btn" @onclick="() => S.LedgerAccount = c">@Name(c)</button>
+            }
+        </div>
+    </div>
+</div>
+
+@{
+    var gl = GeneralLedger.Build(B, S.LedgerAccount, _includeClosing ? Stage.All : Stage.AfterAdjustment);
+    var acc = gl.Account;
+}
+
+<div class="grid four" style="margin-bottom:16px">
+    <div class="card kpi"><div class="kpi-label">区分</div><div class="kpi-value" style="font-size:18px">@acc.Category.Label()<span class="muted small">（@acc.Group.Label()）</span></div><div class="kpi-sub">残高はふつう@(acc.NormalSide.Label())に出ます</div></div>
+    <div class="card kpi"><div class="kpi-label">借方の合計</div><div class="kpi-value">@Money.Num(gl.DebitTotal)</div></div>
+    <div class="card kpi"><div class="kpi-label">貸方の合計</div><div class="kpi-value">@Money.Num(gl.CreditTotal)</div></div>
+    <div class="card kpi"><div class="kpi-label">残高</div><div class="kpi-value @(gl.EndingBalance < 0 ? "neg" : "")">@Money.Num(gl.EndingBalance)</div><div class="kpi-sub">@gl.Rows.Count 行</div></div>
+</div>
+
+@if (gl.Rows.Count > 1)
+{
+    var months = B.Period.Months().ToList();
+    var series = months.Select(m => (double)(gl.Rows.LastOrDefault(r => r.Date < m.AddMonths(1))?.Balance ?? 0)).ToList();
+    <div class="card" style="margin-bottom:16px">
+        <div class="card-head"><h3>月末の残高</h3></div>
+        <LineChart Labels="@months.Select(m => $"{m.Month}月").ToList()" Series="@([new ChartSeries(acc.Name, "var(--accent)", series)])" Height="180" Format="v => Money.Yen((long)v)" />
+    </div>
+}
+
+@if (gl.Rows.Count == 0)
+{
+    <div class="card empty">この勘定には、まだ記入がありません。</div>
+}
+else if (_view == View.T)
+{
+    <div class="card">
+        <div class="t-account">
+            <div class="t-title">@acc.Name</div>
+            <div class="t-side">
+                @foreach (var r in gl.Rows.Where(r => r.Debit > 0))
+                {
+                    <div class="t-row @(r.IsReversed ? "muted" : "")"><span class="num faint">@r.Date.ToString("M/d", CultureInfo.InvariantCulture)</span><span>@r.Counter</span><span class="num">@Money.Num(r.Debit)</span></div>
+                }
+                @if (gl.EndingBalance < 0 == (acc.NormalSide == Side.Debit) && gl.EndingBalance != 0)
+                {
+                    <div class="t-row t-carry"><span></span><span>次期繰越</span><span class="num">@Money.Num(Math.Abs(gl.EndingBalance))</span></div>
+                }
+                <div class="t-total num">@Money.Num(Math.Max(gl.DebitTotal, gl.CreditTotal))</div>
+            </div>
+            <div class="t-side">
+                @foreach (var r in gl.Rows.Where(r => r.Credit > 0))
+                {
+                    <div class="t-row @(r.IsReversed ? "muted" : "")"><span class="num faint">@r.Date.ToString("M/d", CultureInfo.InvariantCulture)</span><span>@r.Counter</span><span class="num">@Money.Num(r.Credit)</span></div>
+                }
+                @if (gl.EndingBalance > 0 == (acc.NormalSide == Side.Debit) && gl.EndingBalance != 0)
+                {
+                    <div class="t-row t-carry"><span></span><span>次期繰越</span><span class="num">@Money.Num(Math.Abs(gl.EndingBalance))</span></div>
+                }
+                <div class="t-total num">@Money.Num(Math.Max(gl.DebitTotal, gl.CreditTotal))</div>
+            </div>
+        </div>
+        <p class="small muted" style="margin-top:10px">左が借方、右が貸方。少ないほうの側に「次期繰越」として残高を書くと、左右の合計がそろいます（勘定を締め切る）。</p>
+    </div>
+}
+else
+{
+    <div class="card">
+        <div class="table-wrap">
+            <table class="table">
+                <thead><tr><th>日付</th><th>No.</th><th>摘要</th><th>相手の勘定</th><th class="num">借方</th><th class="num">貸方</th><th class="num">残高</th></tr></thead>
+                <tbody>
+                    @foreach (var r in gl.Rows)
+                    {
+                        var row = r;
+                        <tr class="clickable @(row.IsReversed || row.Kind == EntryKind.Reversal ? "muted" : "")" @onclick="() => OpenEntry(row.EntryNo)">
+                            <td class="num">@row.Date.ToString("yyyy/MM/dd", CultureInfo.InvariantCulture)</td>
+                            <td class="num faint">@row.EntryNo</td>
+                            <td>@row.Description @if (row.Kind != EntryKind.Normal) { <span class="badge">@row.Kind.Label()</span> }</td>
+                            <td>@row.Counter</td>
+                            <td class="num">@Money.NumOrBlank(row.Debit)</td>
+                            <td class="num">@Money.NumOrBlank(row.Credit)</td>
+                            <td class="num @(row.Balance < 0 ? "neg" : "")">@Money.Num(row.Balance)</td>
+                        </tr>
+                    }
+                </tbody>
+                <tfoot><tr><td colspan="4">合計</td><td class="num">@Money.Num(gl.DebitTotal)</td><td class="num">@Money.Num(gl.CreditTotal)</td><td class="num">@Money.Num(gl.EndingBalance)</td></tr></tfoot>
+            </table>
+        </div>
+    </div>
+}
+
+@code {
+    private enum View { List, T }
+    private View _view = View.List;
+    private bool _includeClosing;
+
+    private static readonly string[] Quick = [WellKnown.Cash, WellKnown.OrdinaryDeposit, WellKnown.AccountsReceivable, WellKnown.AccountsPayable, WellKnown.Sales, WellKnown.OutpatientRevenue, WellKnown.Purchases];
+
+    private void OpenEntry(int no)
+    {
+        S.FocusEntry = no;
+        S.Go(Page.Journal);
+    }
+}

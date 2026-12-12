@@ -1,0 +1,20 @@
+# ---- 秘密情報
+appsettings.Local.json
+*.local.json
+secrets.json
+*.pfx
+.env
+
+# ---- 自分のデータ（公開しない）
+exports/
+private/
+
+# ---- Visual Studio / .NET
+.vs/
+.idea/
+bin/
+obj/
+*.user
+*.suo
+[Pp]ublish/
+TestResults/

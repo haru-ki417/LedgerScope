@@ -1,0 +1,76 @@
+@inherits StateComponent
+
+<div class="page-head">
+    <div>
+        <h1>合計残高試算表</h1>
+        <p class="lead">すべての勘定の合計と残高。どの仕訳も借方と貸方が同じ金額なので、左右の合計は必ず一致します。</p>
+    </div>
+    <div class="actions">
+        <div class="segments">
+            @foreach (var st in new[] { Stage.BeforeAdjustment, Stage.AfterAdjustment, Stage.All })
+            {
+                var s = st;
+                <button class="seg @(_stage == s ? "on" : "")" @onclick="() => _stage = s">@s.Label()</button>
+            }
+        </div>
+        <button class="btn" @onclick="ExportCsv"><Icon Name="download" />CSV</button>
+    </div>
+</div>
+
+@{ var tb = TrialBalance.Build(B, _stage); }
+<div class="notice @(tb.IsBalanced ? "pos" : "neg")" style="margin-bottom:14px">
+    <Icon Name="@(tb.IsBalanced ? "check" : "alert")" />
+    <div>@(tb.IsBalanced ? $"借方と貸方が一致しています（合計 {Money.Yen(tb.DebitTotal)}、残高 {Money.Yen(tb.DebitBalanceTotal)}）。" : "借方と貸方が一致しません。ファイルが壊れている可能性があります。「監査」で確かめてください。")</div>
+</div>
+@if (tb.Rows.Any(r => r.IsAbnormal))
+{
+    <div class="notice warn" style="margin-bottom:14px"><Icon Name="alert" /><div>ふつうと逆の側に残高がある勘定があります（赤字の行）。記入の誤りがないか確かめてください。</div></div>
+}
+
+<div class="card">
+    <div class="table-wrap">
+        <table class="table">
+            <thead>
+                <tr><th class="num">借方残高</th><th class="num">借方合計</th><th>勘定科目</th><th class="num">貸方合計</th><th class="num">貸方残高</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var g in tb.Rows.GroupBy(r => r.Account.Category))
+                {
+                    <tr class="sub"><td colspan="5">@g.Key.Label()</td></tr>
+                    @foreach (var r in g)
+                    {
+                        var row = r;
+                        <tr class="clickable" @onclick="() => OpenLedger(row.Account.Code)">
+                            <td class="num @(row.IsAbnormal && row.DebitBalance > 0 ? "neg" : "")">@Money.NumOrBlank(row.DebitBalance)</td>
+                            <td class="num muted">@Money.NumOrBlank(row.DebitTotal)</td>
+                            <td class="center">@row.Account.Name</td>
+                            <td class="num muted">@Money.NumOrBlank(row.CreditTotal)</td>
+                            <td class="num @(row.IsAbnormal && row.CreditBalance > 0 ? "neg" : "")">@Money.NumOrBlank(row.CreditBalance)</td>
+                        </tr>
+                    }
+                }
+            </tbody>
+            <tfoot>
+                <tr><td class="num">@Money.Num(tb.DebitBalanceTotal)</td><td class="num">@Money.Num(tb.DebitTotal)</td><td class="center">合計</td><td class="num">@Money.Num(tb.CreditTotal)</td><td class="num">@Money.Num(tb.CreditBalanceTotal)</td></tr>
+            </tfoot>
+        </table>
+    </div>
+</div>
+
+<details class="explain" style="margin-top:16px">
+    <summary>なぜ必ず一致するの？</summary>
+    <p>複式簿記では、1 つの取引を必ず借方と貸方の 2 つの面から記録し、両方に同じ金額を書きます。だから、すべての仕訳を足し合わせた借方の合計と貸方の合計は、必ず同じになります（貸借平均の原理）。</p>
+    <p>ただし、一致しても誤りがないとは限りません。科目の選び間違い・仕訳ごとの記入もれ・同じ仕訳の二重記入は、試算表では見つかりません。このアプリでは、記入するときに二重記入らしいものや現金のマイナスを知らせます。</p>
+</details>
+
+@code {
+    private Stage _stage = Stage.AfterAdjustment;
+
+    private void OpenLedger(string code)
+    {
+        S.LedgerAccount = code;
+        S.Go(Page.Ledger);
+    }
+
+    private async Task ExportCsv() => await Io.DownloadAsync($"{S.FileBaseName}_試算表_{_stage.Label()}.csv", "text/csv", Exchange.TrialBalanceCsv(TrialBalance.Build(B, _stage)));
+}

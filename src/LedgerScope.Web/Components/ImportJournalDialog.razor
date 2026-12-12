@@ -1,0 +1,67 @@
+@inject BookState S
+
+<Modal Title="仕訳を取り込む" Class="wide" OnClose="OnClose">
+    <ChildContent>
+        @if (_error is not null)
+        {
+            <div class="notice neg"><Icon Name="alert" />@_error</div>
+        }
+        else
+        {
+            <p class="small">「@_source」から @_entries.Count 件の仕訳を受け取りました。科目は名前で、この帳簿の科目に合わせています。問題のない仕訳だけを記入します。</p>
+            @foreach (var (e, i) in _entries.Select((e, i) => (e, i)))
+            {
+                var idx = i;
+                <div class="row" style="align-items:flex-start;margin-top:8px">
+                    <input type="checkbox" checked="@_include[idx]" disabled="@(e.Problems.Count > 0)" @onchange="ev => _include[idx] = (bool)ev.Value!" style="margin-top:12px" aria-label="記入する" />
+                    <div style="flex:1;min-width:0">
+                        <DraftView Draft="e.Draft" Book="S.Book" />
+                        @foreach (var p in e.Problems) { <div class="small neg">@p</div> }
+                    </div>
+                </div>
+            }
+        }
+    </ChildContent>
+    <Footer>
+        <button class="btn" @onclick="OnClose">やめる</button>
+        <button class="btn primary" disabled="@(_error is not null || !_include.Any(x => x))" @onclick="Post">選んだ @_include.Count(x => x) 件を記入</button>
+    </Footer>
+</Modal>
+
+@code {
+    [Parameter, EditorRequired] public string Json { get; set; } = "";
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private string _source = "";
+    private List<Exchange.ImportedEntry> _entries = [];
+    private bool[] _include = [];
+    private string? _error;
+
+    protected override void OnParametersSet()
+    {
+        try
+        {
+            var (source, entries) = Exchange.ReadJournal(S.Book, Json);
+            _source = source;
+            _entries = [.. entries];
+            _include = [.. entries.Select(e => e.Problems.Count == 0)];
+        }
+        catch (InvalidDataException ex) { _error = ex.Message; }
+    }
+
+    private async Task Post()
+    {
+        int n = 0;
+        for (int i = 0; i < _entries.Count; i++)
+        {
+            if (!_include[i]) continue;
+            var v = S.Book.Validate(_entries[i].Draft);
+            if (!v.IsValid) { S.ShowToast(string.Join(" ", v.Errors), true); break; }
+            S.Book.Post(_entries[i].Draft);
+            n++;
+        }
+        await S.CommitAsync();
+        if (n > 0) S.ShowToast($"{n} 件の仕訳を取り込みました。");
+        await OnClose.InvokeAsync();
+    }
+}
