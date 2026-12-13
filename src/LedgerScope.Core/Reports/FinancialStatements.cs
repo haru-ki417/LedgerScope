@@ -117,7 +117,7 @@ public sealed class BalanceSheet
     public long NonCurrentAssets => FixedAssets.Total + IntangibleAssets.Total + Investments.Total;
     public long TotalAssets => CurrentAssets.Total + NonCurrentAssets;
 
-    /// <summary>資産の部の区分（残高のない無形・投資その他は出さない。3 級の帳簿では「固定資産」とだけ書く）</summary>
+    /// <summary>資産の部の区分（残高のない無形・投資その他は出さない。基本の科目表の帳簿では「固定資産」とだけ書く）</summary>
     public IEnumerable<StatementSection> AssetSections
     {
         get

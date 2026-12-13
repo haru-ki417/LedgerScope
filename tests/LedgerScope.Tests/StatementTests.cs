@@ -135,7 +135,7 @@ public class StatementTests
         Assert.Contains(bs.Equity.Lines, l => l.Label == "株主資本合計");
         Assert.Contains(bs.Equity.Lines, l => l.Label == "資本剰余金合計");
         Assert.True(bs.IsBalanced);
-        // 3 級の帳簿では「固定資産」とだけ表示する
+        // 基本の科目表の帳簿では「固定資産」とだけ表示する
         Assert.Contains(BalanceSheet.Build(SampleBooks.Create("shop")).AssetSections, s => s.Title == "固定資産");
     }
 

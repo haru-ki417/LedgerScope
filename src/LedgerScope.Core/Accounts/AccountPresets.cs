@@ -8,7 +8,7 @@ public static class AccountPresets
 {
     public enum Kind
     {
-        /// <summary>商品売買業（日商簿記 3 級の範囲の科目）</summary>
+        /// <summary>商品売買業（基本の科目）</summary>
         Commerce,
         /// <summary>診療所（医業収益・医薬品費など、病院会計準則の考え方に近い科目を足したもの）</summary>
         Clinic,
@@ -20,7 +20,7 @@ public static class AccountPresets
 
     public static string Label(this Kind k) => k switch
     {
-        Kind.Commerce => "商品売買業（簿記 3 級の科目）",
+        Kind.Commerce => "商品売買業（基本の科目）",
         Kind.Clinic => "診療所（医業の科目）",
         Kind.Corporate => "株式会社（簿記 2 級・1 級の科目）",
         Kind.Manufacturing => "製造業（工業簿記の科目も）",

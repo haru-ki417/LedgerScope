@@ -14,7 +14,7 @@ public class ClosingTests
     private static readonly DateOnly D = new(2026, 6, 1);
 
     [Fact]
-    public void 定額法_簿記3級の例()
+    public void 定額法_基本の例()
     {
         // 取得原価 600,000 円、残存価額 0、耐用年数 5 年 → 120,000 円
         Assert.Equal(120_000, Depreciation.StraightLine(600_000, 0, 5));

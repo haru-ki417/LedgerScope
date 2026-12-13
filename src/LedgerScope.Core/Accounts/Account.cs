@@ -24,7 +24,7 @@ public enum Side
 public enum StatementGroup
 {
     CurrentAssets,
-    /// <summary>有形固定資産（3 級の帳簿では、固定資産をすべてここに置く）</summary>
+    /// <summary>有形固定資産（基本の科目表の帳簿では、固定資産をすべてここに置く）</summary>
     FixedAssets,
     IntangibleAssets,
     /// <summary>投資その他の資産</summary>
